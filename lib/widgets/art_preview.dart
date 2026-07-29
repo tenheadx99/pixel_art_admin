@@ -33,6 +33,10 @@ class ArtPreview extends StatelessWidget {
           child: RepaintBoundary(
             child: CustomPaint(
               painter: ArtPreviewPainter(art: art, gemStyle: gemStyle),
+              // Static grid art: hint the compositor to raster-cache the
+              // boundary layer so list scrolling doesn't re-rasterize it.
+              isComplex: true,
+              willChange: false,
             ),
           ),
         ),

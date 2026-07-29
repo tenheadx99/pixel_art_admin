@@ -38,8 +38,12 @@ class PixelArt {
 
   int get totalCells => gridWidth * gridHeight;
 
-  late final int fillableCells = _scanGrid().$1;
-  late final Set<int> usedNumbers = _scanGrid().$2;
+  // Single lazy scan shared by both getters (two separate late finals would
+  // each walk the whole grid).
+  late final (int, Set<int>) _gridScan = _scanGrid();
+
+  int get fillableCells => _gridScan.$1;
+  Set<int> get usedNumbers => _gridScan.$2;
 
   int get colorCount => usedNumbers.length;
 

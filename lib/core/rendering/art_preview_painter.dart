@@ -1,7 +1,7 @@
 import 'dart:math';
-import 'dart:typed_data';
 import 'dart:ui';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/rendering.dart';
 
 import '../models/pixel_art.dart';
@@ -33,8 +33,28 @@ class ArtPreviewPainter extends CustomPainter {
   static const int _gemHighlightCoreAlpha = 160;
   static const int _gemHighlightHaloAlpha = 90;
 
+  // Draw commands recorded once per painter instance and replayed on later
+  // frames. Replay stays vector-crisp under zoom (unlike a cached raster) but
+  // skips re-walking the grid — up to gridW*gridH*4 draw ops for gem style —
+  // on every pan/zoom frame inside InteractiveViewer.
+  Picture? _recorded;
+  Size? _recordedSize;
+
   @override
   void paint(Canvas canvas, Size size) {
+    if (_recorded == null || _recordedSize != size) {
+      final recorder = PictureRecorder();
+      paintContent(Canvas(recorder), size);
+      _recorded = recorder.endRecording();
+      _recordedSize = size;
+    }
+    canvas.drawPicture(_recorded!);
+  }
+
+  /// Subclasses override this (not [paint]) so they inherit the recording
+  /// cache above.
+  @protected
+  void paintContent(Canvas canvas, Size size) {
     if (gemStyle) {
       _paintGems(canvas, size);
     } else {

@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:cloud_firestore/cloud_firestore.dart' show FieldValue;
@@ -37,7 +38,10 @@ class _ArtworkListScreenState extends State<ArtworkListScreen> {
   bool _reorderMode = false;
   bool _orderDirty = false;
   bool _batchMode = false;
+  bool _busy = false;
   final Set<String> _selectedArtIds = {};
+  final _searchController = TextEditingController();
+  Timer? _searchDebounce;
 
   String get _flavorId => context.read<AdminState>().flavor.id;
 
@@ -47,11 +51,38 @@ class _ArtworkListScreenState extends State<ArtworkListScreen> {
     _load();
   }
 
+  @override
+  void dispose() {
+    _searchDebounce?.cancel();
+    _searchController.dispose();
+    super.dispose();
+  }
+
+  void _clearFilters() {
+    _searchDebounce?.cancel();
+    _searchController.clear();
+    setState(() {
+      _searchQuery = '';
+      _categoryFilter = 'All';
+      _statusFilter = 'All';
+    });
+  }
+
+  /// Debounced so the filtered list isn't recomputed and rebuilt per keystroke.
+  void _onSearchChanged(String value) {
+    _searchDebounce?.cancel();
+    _searchDebounce = Timer(const Duration(milliseconds: 250), () {
+      if (mounted) setState(() => _searchQuery = value);
+    });
+  }
+
   Future<void> _load() async {
     try {
       final catalog = context.read<CatalogService>();
-      final entries = await catalog.loadCatalog(_flavorId);
-      final stats = await catalog.loadStats(_flavorId);
+      final (entries, stats) = await (
+        catalog.loadCatalog(_flavorId),
+        catalog.loadStats(_flavorId),
+      ).wait;
       if (mounted) {
         setState(() {
           _entries = entries;
@@ -70,25 +101,23 @@ class _ArtworkListScreenState extends State<ArtworkListScreen> {
         _entries?.where((e) => _selectedArtIds.contains(e.art.id)).toList() ?? [];
     if (selectedEntries.isEmpty) return;
 
-    await _run(() async {
-      for (final entry in selectedEntries) {
-        if (entry.isBundled) {
-          final o = entry.override;
-          await catalog.saveOverride(
-            _flavorId,
-            ArtworkOverride(
-              artId: entry.art.id,
-              hidden: hide ? true : null,
-              isPremium: o?.isPremium,
-              category: o?.category,
-              sortOrder: o?.sortOrder,
-            ),
-          );
-        } else {
-          await catalog.updateRemote(_flavorId, entry.art.id, {'visible': !hide});
-        }
-      }
-    });
+    await _run(() => catalog.applyBulk(
+          _flavorId,
+          overrides: [
+            for (final entry in selectedEntries.where((e) => e.isBundled))
+              ArtworkOverride(
+                artId: entry.art.id,
+                hidden: hide ? true : null,
+                isPremium: entry.override?.isPremium,
+                category: entry.override?.category,
+                sortOrder: entry.override?.sortOrder,
+              ),
+          ],
+          remoteFields: {
+            for (final entry in selectedEntries.where((e) => !e.isBundled))
+              entry.art.id: {'visible': !hide},
+          },
+        ));
     setState(() => _selectedArtIds.clear());
   }
 
@@ -98,25 +127,23 @@ class _ArtworkListScreenState extends State<ArtworkListScreen> {
         _entries?.where((e) => _selectedArtIds.contains(e.art.id)).toList() ?? [];
     if (selectedEntries.isEmpty) return;
 
-    await _run(() async {
-      for (final entry in selectedEntries) {
-        if (entry.isBundled) {
-          final o = entry.override;
-          await catalog.saveOverride(
-            _flavorId,
-            ArtworkOverride(
-              artId: entry.art.id,
-              hidden: o?.hidden,
-              isPremium: premium == entry.art.isPremium ? null : premium,
-              category: o?.category,
-              sortOrder: o?.sortOrder,
-            ),
-          );
-        } else {
-          await catalog.updateRemote(_flavorId, entry.art.id, {'isPremium': premium});
-        }
-      }
-    });
+    await _run(() => catalog.applyBulk(
+          _flavorId,
+          overrides: [
+            for (final entry in selectedEntries.where((e) => e.isBundled))
+              ArtworkOverride(
+                artId: entry.art.id,
+                hidden: entry.override?.hidden,
+                isPremium: premium == entry.art.isPremium ? null : premium,
+                category: entry.override?.category,
+                sortOrder: entry.override?.sortOrder,
+              ),
+          ],
+          remoteFields: {
+            for (final entry in selectedEntries.where((e) => !e.isBundled))
+              entry.art.id: {'isPremium': premium},
+          },
+        ));
     setState(() => _selectedArtIds.clear());
   }
 
@@ -153,15 +180,15 @@ class _ArtworkListScreenState extends State<ArtworkListScreen> {
     );
     if (confirmed != true) return;
 
-    await _run(() async {
-      for (final entry in selectedRemote) {
-        await catalog.deleteRemote(_flavorId, entry.art.id);
-      }
-    });
+    await _run(() => catalog.applyBulk(
+          _flavorId,
+          deleteRemoteIds: [for (final entry in selectedRemote) entry.art.id],
+        ));
     setState(() => _selectedArtIds.clear());
   }
 
   Future<void> _run(Future<void> Function() action) async {
+    setState(() => _busy = true);
     try {
       await action();
       await _load();
@@ -170,6 +197,8 @@ class _ArtworkListScreenState extends State<ArtworkListScreen> {
         ScaffoldMessenger.of(context)
             .showSnackBar(SnackBar(content: Text('Failed: $e')));
       }
+    } finally {
+      if (mounted) setState(() => _busy = false);
     }
   }
 
@@ -408,7 +437,9 @@ class _ArtworkListScreenState extends State<ArtworkListScreen> {
     );
     if (picked == null) return;
 
-    var published = 0;
+    // Parse everything first, then publish the valid files as one batch
+    // (one round trip, one catalogVersion bump).
+    final toPublish = <RemoteArtwork>[];
     for (final file in picked.files) {
       if (file.bytes == null) continue;
       try {
@@ -420,8 +451,7 @@ class _ArtworkListScreenState extends State<ArtworkListScreen> {
           final reId = '${FirestorePaths.remoteArtIdPrefix}${art.id}';
           art = PixelArt.fromJson({...json, 'id': reId});
         }
-        await catalog.publishArtwork(_flavorId, RemoteArtwork(art: art));
-        published++;
+        toPublish.add(RemoteArtwork(art: art));
       } catch (e) {
         if (mounted) {
           ScaffoldMessenger.of(context).showSnackBar(
@@ -430,14 +460,22 @@ class _ArtworkListScreenState extends State<ArtworkListScreen> {
         }
       }
     }
-    if (published > 0) {
+    if (toPublish.isEmpty) return;
+    try {
+      await catalog.publishArtworks(_flavorId, toPublish);
+    } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Published $published artwork(s)')),
-        );
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text('Publish failed: $e')));
       }
-      await _load();
+      return;
     }
+    if (mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Published ${toPublish.length} artwork(s)')),
+      );
+    }
+    await _load();
   }
 
   Future<void> _saveOrder() async {
@@ -460,7 +498,26 @@ class _ArtworkListScreenState extends State<ArtworkListScreen> {
     final isMobile = MediaQuery.of(context).size.width < 768;
 
     if (_error != null) {
-      return Center(child: Text('Failed to load: $_error'));
+      return Center(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(Icons.cloud_off_rounded,
+                size: 48, color: Theme.of(context).colorScheme.outline),
+            const SizedBox(height: 12),
+            Text('Failed to load: $_error', textAlign: TextAlign.center),
+            const SizedBox(height: 16),
+            FilledButton.icon(
+              onPressed: () {
+                setState(() => _error = null);
+                _load();
+              },
+              icon: const Icon(Icons.refresh_rounded),
+              label: const Text('Retry'),
+            ),
+          ],
+        ),
+      );
     }
     final entries = _entries;
     if (entries == null) {
@@ -580,16 +637,28 @@ class _ArtworkListScreenState extends State<ArtworkListScreen> {
                   children: [
                     Expanded(
                       child: TextField(
+                        controller: _searchController,
                         decoration: InputDecoration(
                           hintText: 'Search by artwork name or ID...',
                           prefixIcon: const Icon(Icons.search_rounded),
+                          suffixIcon: _searchQuery.isEmpty
+                              ? null
+                              : IconButton(
+                                  tooltip: 'Clear search',
+                                  icon: const Icon(Icons.close_rounded),
+                                  onPressed: () {
+                                    _searchDebounce?.cancel();
+                                    _searchController.clear();
+                                    setState(() => _searchQuery = '');
+                                  },
+                                ),
                           isDense: true,
                           contentPadding: const EdgeInsets.symmetric(
                               horizontal: 12, vertical: 10),
                           border: OutlineInputBorder(
                               borderRadius: BorderRadius.circular(8)),
                         ),
-                        onChanged: (val) => setState(() => _searchQuery = val),
+                        onChanged: _onSearchChanged,
                       ),
                     ),
                     const SizedBox(width: 12),
@@ -628,19 +697,54 @@ class _ArtworkListScreenState extends State<ArtworkListScreen> {
                     ],
                   ),
                 ),
+                if (_searchQuery.isNotEmpty ||
+                    _categoryFilter != 'All' ||
+                    _statusFilter != 'All') ...[
+                  const SizedBox(height: 8),
+                  Text(
+                    'Showing ${visible.length} of ${entries.length} artworks',
+                    style: Theme.of(context).textTheme.bodySmall,
+                  ),
+                ],
               ],
             ],
           ),
         ),
-        if (_batchMode && _selectedArtIds.isNotEmpty) ...[
+        if (_busy) ...[
+          const SizedBox(height: 8),
+          const LinearProgressIndicator(minHeight: 2),
+        ],
+        if (_batchMode) ...[
           Container(
             color: Theme.of(context).colorScheme.primaryContainer,
             padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 8),
             child: Row(
               children: [
                 Text(
-                  '${_selectedArtIds.length} Selected',
+                  _selectedArtIds.isEmpty
+                      ? 'Tap checkboxes to select'
+                      : '${_selectedArtIds.length} Selected',
                   style: const TextStyle(fontWeight: FontWeight.bold),
+                ),
+                const SizedBox(width: 8),
+                TextButton(
+                  onPressed: _busy
+                      ? null
+                      : () => setState(() {
+                            if (_selectedArtIds.length == visible.length) {
+                              _selectedArtIds.clear();
+                            } else {
+                              _selectedArtIds
+                                ..clear()
+                                ..addAll(visible.map((e) => e.art.id));
+                            }
+                          }),
+                  child: Text(
+                    _selectedArtIds.length == visible.length &&
+                            visible.isNotEmpty
+                        ? 'Clear selection'
+                        : 'Select all (${visible.length})',
+                  ),
                 ),
                 const Spacer(),
                 Wrap(
@@ -649,18 +753,24 @@ class _ArtworkListScreenState extends State<ArtworkListScreen> {
                     OutlinedButton.icon(
                       icon: const Icon(Icons.visibility_off_rounded, size: 16),
                       label: const Text('Bulk Hide'),
-                      onPressed: () => _bulkHide(true),
+                      onPressed: _selectedArtIds.isEmpty || _busy
+                          ? null
+                          : () => _bulkHide(true),
                     ),
                     OutlinedButton.icon(
                       icon: const Icon(Icons.visibility_rounded, size: 16),
                       label: const Text('Bulk Show'),
-                      onPressed: () => _bulkHide(false),
+                      onPressed: _selectedArtIds.isEmpty || _busy
+                          ? null
+                          : () => _bulkHide(false),
                     ),
                     OutlinedButton.icon(
                       icon: const Icon(Icons.workspace_premium_rounded,
                           size: 16, color: Colors.amber),
                       label: const Text('Make Premium'),
-                      onPressed: () => _bulkSetPremium(true),
+                      onPressed: _selectedArtIds.isEmpty || _busy
+                          ? null
+                          : () => _bulkSetPremium(true),
                     ),
                     FilledButton.icon(
                       style: FilledButton.styleFrom(
@@ -668,7 +778,9 @@ class _ArtworkListScreenState extends State<ArtworkListScreen> {
                       ),
                       icon: const Icon(Icons.delete_outline_rounded, size: 16),
                       label: const Text('Delete Remote'),
-                      onPressed: _bulkDeleteRemote,
+                      onPressed: _selectedArtIds.isEmpty || _busy
+                          ? null
+                          : _bulkDeleteRemote,
                     ),
                   ],
                 ),
@@ -721,6 +833,26 @@ class _ArtworkListScreenState extends State<ArtworkListScreen> {
                   subtitle: Text(entries[i].art.id),
                   trailing: const Icon(Icons.drag_handle_rounded),
                 ),
+              ),
+            ),
+          )
+        else if (visible.isEmpty)
+          Expanded(
+            child: Center(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(Icons.search_off_rounded,
+                      size: 48, color: Theme.of(context).colorScheme.outline),
+                  const SizedBox(height: 12),
+                  const Text('No artworks match the current filters.'),
+                  const SizedBox(height: 12),
+                  OutlinedButton.icon(
+                    onPressed: _clearFilters,
+                    icon: const Icon(Icons.filter_alt_off_rounded),
+                    label: const Text('Clear filters'),
+                  ),
+                ],
               ),
             ),
           )

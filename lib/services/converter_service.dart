@@ -33,7 +33,14 @@ class ConverterService {
     bool isPremium = false,
     bool removeWhiteBackground = false,
   }) {
-    var source = _processor.loadImageFromBytes(bytes);
+    // Decode here (not via the mirrored ImageProcessingService, whose `!`
+    // would surface as a cryptic null-check error) so bad files fail clearly.
+    final decoded = img.decodeImage(bytes);
+    if (decoded == null) {
+      throw const FormatException(
+          'Unsupported or corrupt image — use a PNG or JPG file.');
+    }
+    var source = decoded;
     if (cropRect != null) {
       final cropX = (cropRect.left * source.width).round().clamp(0, source.width - 1);
       final cropY = (cropRect.top * source.height).round().clamp(0, source.height - 1);
@@ -48,10 +55,6 @@ class ConverterService {
         contrast: 1.0 + contrast,
       );
     }
-    if (removeWhiteBackground) {
-      source = _stripWhiteBackground(source);
-    }
-
     if (source.width > _maxSourceEdge || source.height > _maxSourceEdge) {
       final landscape = source.width >= source.height;
       source = img.copyResize(
@@ -76,10 +79,20 @@ class ConverterService {
       );
     }
 
+    // Strip after the pre-shrink (cheaper, same visual result) and use an
+    // alpha-weighted downscale so stripped pixels contribute no color —
+    // the shared plain-average downscale would smear their RGB into cells
+    // along the artwork's edge (white fringe pixels).
+    if (removeWhiteBackground) {
+      source = _stripWhiteBackground(source);
+    }
+
     final gridWidth = gridSize;
     final gridHeight = gridSize;
 
-    final scaled = _processor.downscaleToGrid(source, gridWidth, gridHeight);
+    final scaled = removeWhiteBackground
+        ? _downscaleAlphaWeighted(source, gridWidth, gridHeight)
+        : _processor.downscaleToGrid(source, gridWidth, gridHeight);
     final quantized = _processor.quantizeColors(scaled, maxColors);
     final grid = _processor.buildGridFromImage(scaled, quantized);
     final colorMap = _processor.buildColorMap(quantized);
@@ -101,12 +114,64 @@ class ConverterService {
   /// solid white canvas, so the background becomes empty cells instead of a
   /// giant white color region.
   img.Image _stripWhiteBackground(img.Image source) {
-    final out = img.Image.from(source);
+    // JPGs decode with 3 channels; setPixelRgba silently DROPS the alpha on
+    // those, leaving "stripped" pixels opaque. Force an alpha channel first.
+    final out = source.numChannels < 4
+        ? source.convert(numChannels: 4)
+        : img.Image.from(source);
     for (var y = 0; y < out.height; y++) {
       for (var x = 0; x < out.width; x++) {
         final p = out.getPixel(x, y);
         if (p.r >= 245 && p.g >= 245 && p.b >= 245) {
+          out.setPixelRgba(x, y, 255, 255, 255, 0);
+        }
+      }
+    }
+    return out;
+  }
+
+  /// BOX-average downscale like the shared pipeline's, except RGB is weighted
+  /// by alpha: fully transparent (stripped) pixels contribute no color, so
+  /// cells along the artwork edge keep the subject's color instead of fading
+  /// toward the stripped background (white/black fringe). Cell emptiness
+  /// still uses the plain alpha average, matching the shared `a < 128` rule.
+  img.Image _downscaleAlphaWeighted(img.Image src, int gridW, int gridH) {
+    final out = img.Image(width: gridW, height: gridH, numChannels: 4);
+    final dx = src.width / gridW;
+    final dy = src.height / gridH;
+    for (var y = 0; y < gridH; y++) {
+      final sy1 = (y * dy).toInt();
+      var sy2 = ((y + 1) * dy).toInt();
+      if (sy2 == sy1) sy2++;
+      for (var x = 0; x < gridW; x++) {
+        final sx1 = (x * dx).toInt();
+        var sx2 = ((x + 1) * dx).toInt();
+        if (sx2 == sx1) sx2++;
+
+        var r = 0.0, g = 0.0, b = 0.0, aSum = 0.0;
+        var n = 0;
+        for (var sy = sy1; sy < sy2 && sy < src.height; sy++) {
+          for (var sx = sx1; sx < sx2 && sx < src.width; sx++) {
+            final p = src.getPixel(sx, sy);
+            final a = p.a.toDouble();
+            r += p.r.toDouble() * a;
+            g += p.g.toDouble() * a;
+            b += p.b.toDouble() * a;
+            aSum += a;
+            n++;
+          }
+        }
+        if (aSum <= 0 || n == 0) {
           out.setPixelRgba(x, y, 0, 0, 0, 0);
+        } else {
+          out.setPixelRgba(
+            x,
+            y,
+            (r / aSum).round().clamp(0, 255),
+            (g / aSum).round().clamp(0, 255),
+            (b / aSum).round().clamp(0, 255),
+            (aSum / n).round().clamp(0, 255),
+          );
         }
       }
     }

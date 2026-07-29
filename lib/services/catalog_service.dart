@@ -40,13 +40,41 @@ class CatalogEntry {
 class CatalogService {
   final FirebaseFirestore _db = FirebaseFirestore.instance;
 
+  /// Firestore caps a batch at 500 writes, and serverTimestamp transforms
+  /// can count against it. 200 docs (1-2 transforms each) keeps every chunk
+  /// safely under the cap.
+  static const _maxDocsPerBatch = 200;
+
+  /// Commits [ops] split into batches of at most [_maxDocsPerBatch] writes.
+  /// The catalogVersion bump rides in the LAST chunk, so clients only refetch
+  /// once — and only after every chunk has landed.
+  Future<void> _commitChunked(
+    String flavorId,
+    List<void Function(WriteBatch)> ops,
+  ) async {
+    for (var i = 0; i < ops.length; i += _maxDocsPerBatch) {
+      final batch = _db.batch();
+      final end = (i + _maxDocsPerBatch < ops.length)
+          ? i + _maxDocsPerBatch
+          : ops.length;
+      for (var j = i; j < end; j++) {
+        ops[j](batch);
+      }
+      if (end == ops.length) _bumpVersion(batch, flavorId);
+      await batch.commit();
+    }
+  }
+
   Future<List<CatalogEntry>> loadCatalog(String flavorId) async {
-    final bundledSnap =
-        await _db.collection(FirestorePaths.bundledIndexCol(flavorId)).get();
-    final remoteSnap =
-        await _db.collection(FirestorePaths.artworksCol(flavorId)).get();
-    final overridesSnap =
-        await _db.collection(FirestorePaths.overridesCol(flavorId)).get();
+    // The three collections are independent — fetch them concurrently.
+    final snaps = await Future.wait([
+      _db.collection(FirestorePaths.bundledIndexCol(flavorId)).get(),
+      _db.collection(FirestorePaths.artworksCol(flavorId)).get(),
+      _db.collection(FirestorePaths.overridesCol(flavorId)).get(),
+    ]);
+    final bundledSnap = snaps[0];
+    final remoteSnap = snaps[1];
+    final overridesSnap = snaps[2];
 
     final overrides = {
       for (final d in overridesSnap.docs)
@@ -61,11 +89,11 @@ class CatalogService {
           manifestIndex: (d.data()['manifestIndex'] as num?)?.toInt() ?? 0,
           override: overrides[d.id],
         ),
-      for (final d in remoteSnap.docs)
+      for (final remote in remoteSnap.docs.map((d) => RemoteArtwork.fromMap(d.data())))
         CatalogEntry(
-          art: RemoteArtwork.fromMap(d.data()).art,
+          art: remote.art,
           isBundled: false,
-          remote: RemoteArtwork.fromMap(d.data()),
+          remote: remote,
         ),
     ];
 
@@ -94,6 +122,77 @@ class CatalogService {
     );
     _bumpVersion(batch, flavorId);
     return batch.commit();
+  }
+
+  /// Publish several remote artworks in one batch with a single version bump
+  /// (vs one commit + bump per artwork). Ids are validated like
+  /// [publishArtwork]. Callers stay well under Firestore's 500-op batch cap —
+  /// admin uploads are at most a few dozen files.
+  Future<void> publishArtworks(String flavorId, List<RemoteArtwork> artworks) {
+    if (artworks.isEmpty) return Future.value();
+    // Validate all ids up front so a bad one can't fail mid-publish.
+    for (final artwork in artworks) {
+      if (!RemoteArtwork.hasRemoteId(artwork.art.id)) {
+        throw ArgumentError(
+          'Remote artwork id must start with '
+          '"${FirestorePaths.remoteArtIdPrefix}": ${artwork.art.id}',
+        );
+      }
+    }
+    return _commitChunked(flavorId, [
+      for (final artwork in artworks)
+        (batch) => batch.set(
+              _db
+                  .collection(FirestorePaths.artworksCol(flavorId))
+                  .doc(artwork.art.id),
+              {
+                ...artwork.toMap(),
+                'createdAt': FieldValue.serverTimestamp(),
+                'updatedAt': FieldValue.serverTimestamp(),
+              },
+            ),
+    ]);
+  }
+
+  /// Apply a mixed set of catalog edits — override writes/clears for bundled
+  /// art, field updates and deletes for remote art — as ONE batch with ONE
+  /// version bump. This is what the batch-select UI uses; per-entry commits
+  /// would cost a network round trip and a client refetch trigger each.
+  Future<void> applyBulk(
+    String flavorId, {
+    List<ArtworkOverride> overrides = const [],
+    Map<String, Map<String, dynamic>> remoteFields = const {},
+    List<String> deleteRemoteIds = const [],
+  }) {
+    if (overrides.isEmpty && remoteFields.isEmpty && deleteRemoteIds.isEmpty) {
+      return Future.value();
+    }
+    return _commitChunked(flavorId, [
+      for (final override in overrides)
+        (batch) {
+          final ref = _db
+              .collection(FirestorePaths.overridesCol(flavorId))
+              .doc(override.artId);
+          if (override.isEmpty) {
+            batch.delete(ref);
+          } else {
+            batch.set(ref, {
+              ...override.toMap(),
+              'updatedAt': FieldValue.serverTimestamp(),
+            });
+          }
+        },
+      for (final entry in remoteFields.entries)
+        (batch) => batch.update(
+              _db
+                  .collection(FirestorePaths.artworksCol(flavorId))
+                  .doc(entry.key),
+              {...entry.value, 'updatedAt': FieldValue.serverTimestamp()},
+            ),
+      for (final id in deleteRemoteIds)
+        (batch) => batch.delete(
+            _db.collection(FirestorePaths.artworksCol(flavorId)).doc(id)),
+    ]);
   }
 
   /// Update metadata of an existing remote artwork.
@@ -142,26 +241,23 @@ class CatalogService {
   /// index (override docs for bundled art, field update for remote art), in
   /// one batch with a single version bump.
   Future<void> saveOrder(String flavorId, List<CatalogEntry> ordered) {
-    final batch = _db.batch();
-    for (var i = 0; i < ordered.length; i++) {
-      final entry = ordered[i];
-      if (entry.isBundled) {
-        batch.set(
-          _db
-              .collection(FirestorePaths.overridesCol(flavorId))
-              .doc(entry.art.id),
-          {'sortOrder': i, 'updatedAt': FieldValue.serverTimestamp()},
-          SetOptions(merge: true),
-        );
-      } else {
-        batch.update(
-          _db.collection(FirestorePaths.artworksCol(flavorId)).doc(entry.art.id),
-          {'sortOrder': i, 'updatedAt': FieldValue.serverTimestamp()},
-        );
-      }
-    }
-    _bumpVersion(batch, flavorId);
-    return batch.commit();
+    return _commitChunked(flavorId, [
+      for (var i = 0; i < ordered.length; i++)
+        ordered[i].isBundled
+            ? (batch) => batch.set(
+                  _db
+                      .collection(FirestorePaths.overridesCol(flavorId))
+                      .doc(ordered[i].art.id),
+                  {'sortOrder': i, 'updatedAt': FieldValue.serverTimestamp()},
+                  SetOptions(merge: true),
+                )
+            : (batch) => batch.update(
+                  _db
+                      .collection(FirestorePaths.artworksCol(flavorId))
+                      .doc(ordered[i].art.id),
+                  {'sortOrder': i, 'updatedAt': FieldValue.serverTimestamp()},
+                ),
+    ]);
   }
 
   /// Per-art completion counters reported anonymously by the apps

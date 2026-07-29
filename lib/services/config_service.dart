@@ -74,10 +74,11 @@ class ConfigService {
       return v is Timestamp ? v.toDate() : null;
     }
 
-    return {
-      'ads': await ts(FirestorePaths.adsConfigDoc(flavorId)),
-      'app': await ts(FirestorePaths.appConfigDoc(flavorId)),
-      'economy': await ts(FirestorePaths.economyConfigDoc(flavorId)),
-    };
+    final stamps = await Future.wait([
+      ts(FirestorePaths.adsConfigDoc(flavorId)),
+      ts(FirestorePaths.appConfigDoc(flavorId)),
+      ts(FirestorePaths.economyConfigDoc(flavorId)),
+    ]);
+    return {'ads': stamps[0], 'app': stamps[1], 'economy': stamps[2]};
   }
 }

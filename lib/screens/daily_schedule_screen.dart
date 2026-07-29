@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
@@ -31,8 +33,10 @@ class _DailyScheduleScreenState extends State<DailyScheduleScreen> {
   Future<void> _load() async {
     try {
       final service = context.read<CatalogService>();
-      final catalog = await service.loadCatalog(_flavorId);
-      final schedule = await service.loadSchedule(_flavorId);
+      final (catalog, schedule) = await (
+        service.loadCatalog(_flavorId),
+        service.loadSchedule(_flavorId),
+      ).wait;
       if (mounted) {
         setState(() {
           _catalog = catalog;

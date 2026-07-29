@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
@@ -25,18 +27,46 @@ class _DashboardScreenState extends State<DashboardScreen> {
     _future = _load();
   }
 
+  Future<void> _refresh() {
+    final future = _load();
+    setState(() => _future = future);
+    return future;
+  }
+
+  /// "3 min ago" style stamp — quicker to scan than a raw DateTime.
+  static String _relativeTime(DateTime time) {
+    final delta = DateTime.now().difference(time);
+    if (delta.inMinutes < 1) return 'just now';
+    if (delta.inHours < 1) return '${delta.inMinutes} min ago';
+    if (delta.inDays < 1) return '${delta.inHours} h ago';
+    if (delta.inDays < 30) {
+      return '${delta.inDays} day${delta.inDays == 1 ? '' : 's'} ago';
+    }
+    return time.toString().split('.').first;
+  }
+
   Future<_DashboardData> _load() async {
     final flavorId = context.read<AdminState>().flavor.id;
     final catalogService = context.read<CatalogService>();
     final configService = context.read<ConfigService>();
     final db = FirebaseFirestore.instance;
 
-    final flavorDoc = await db.doc(FirestorePaths.flavorDoc(flavorId)).get();
-    final catalog = await catalogService.loadCatalog(flavorId);
-    final updated = await configService.lastUpdated(flavorId);
+    // Independent reads — run them concurrently instead of back to back.
+    final results = await (
+      db.doc(FirestorePaths.flavorDoc(flavorId)).get(),
+      catalogService.loadCatalog(flavorId),
+      configService.lastUpdated(flavorId),
+    ).wait;
+    final flavorDoc = results.$1;
+    final catalog = results.$2;
+    final updated = results.$3;
 
+    var bundledCount = 0, hiddenCount = 0, premiumCount = 0;
     final categoryCounts = <String, int>{};
     for (final entry in catalog) {
+      if (entry.isBundled) bundledCount++;
+      if (entry.hidden) hiddenCount++;
+      if (entry.isPremium) premiumCount++;
       categoryCounts[entry.category] = (categoryCounts[entry.category] ?? 0) + 1;
     }
 
@@ -45,10 +75,10 @@ class _DashboardScreenState extends State<DashboardScreen> {
     return _DashboardData(
       catalogVersion: version,
       totalCount: catalog.length,
-      bundledCount: catalog.where((e) => e.isBundled).length,
-      remoteCount: catalog.where((e) => !e.isBundled).length,
-      hiddenCount: catalog.where((e) => e.hidden).length,
-      premiumCount: catalog.where((e) => e.isPremium).length,
+      bundledCount: bundledCount,
+      remoteCount: catalog.length - bundledCount,
+      hiddenCount: hiddenCount,
+      premiumCount: premiumCount,
       categoryCounts: categoryCounts,
       configUpdated: updated,
     );
@@ -63,20 +93,51 @@ class _DashboardScreenState extends State<DashboardScreen> {
       future: _future,
       builder: (context, snapshot) {
         if (snapshot.hasError) {
-          return Center(child: Text('Failed to load: ${snapshot.error}'));
+          return Center(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(Icons.cloud_off_rounded,
+                    size: 48, color: Theme.of(context).colorScheme.outline),
+                const SizedBox(height: 12),
+                Text('Failed to load: ${snapshot.error}',
+                    textAlign: TextAlign.center),
+                const SizedBox(height: 16),
+                FilledButton.icon(
+                  onPressed: _refresh,
+                  icon: const Icon(Icons.refresh_rounded),
+                  label: const Text('Retry'),
+                ),
+              ],
+            ),
+          );
         }
         if (!snapshot.hasData) {
           return const Center(child: CircularProgressIndicator());
         }
         final d = snapshot.data!;
-        return ListView(
+        return RefreshIndicator(
+          onRefresh: _refresh,
+          child: ListView(
+          physics: const AlwaysScrollableScrollPhysics(),
           padding: EdgeInsets.all(isMobile ? 16 : 24),
           children: [
-            Text(
-              '${flavor.displayName} — overview',
-              style: isMobile
-                  ? Theme.of(context).textTheme.titleLarge
-                  : Theme.of(context).textTheme.headlineSmall,
+            Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    '${flavor.displayName} — overview',
+                    style: isMobile
+                        ? Theme.of(context).textTheme.titleLarge
+                        : Theme.of(context).textTheme.headlineSmall,
+                  ),
+                ),
+                IconButton(
+                  tooltip: 'Refresh',
+                  onPressed: _refresh,
+                  icon: const Icon(Icons.refresh_rounded),
+                ),
+              ],
             ),
             const SizedBox(height: 8),
             Text(
@@ -142,7 +203,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
                   padding: const EdgeInsets.all(16),
                   child: Column(
                     children: [
-                      for (final entry in d.categoryCounts.entries) ...[
+                      for (final (i, entry) in d.categoryCounts.entries.indexed) ...[
                         Padding(
                           padding: const EdgeInsets.symmetric(vertical: 6.0),
                           child: Column(
@@ -166,6 +227,8 @@ class _DashboardScreenState extends State<DashboardScreen> {
                                 value: d.totalCount > 0 ? entry.value / d.totalCount : 0,
                                 borderRadius: BorderRadius.circular(4),
                                 minHeight: 6,
+                                color: _categoryBarColors[
+                                    i % _categoryBarColors.length],
                               ),
                             ],
                           ),
@@ -187,15 +250,29 @@ class _DashboardScreenState extends State<DashboardScreen> {
                 subtitle: Text(
                   entry.value == null
                       ? 'Never written — app uses Remote Config / built-in defaults'
-                      : 'Last updated ${entry.value}',
+                      : 'Last updated ${_relativeTime(entry.value!)}',
                 ),
               ),
           ],
+          ),
         );
       },
     );
   }
 }
+
+/// Distinct hues cycled across category bars so adjacent rows are easy to
+/// tell apart at a glance.
+const _categoryBarColors = [
+  Color(0xFF8A2BE2),
+  Color(0xFF1E88E5),
+  Color(0xFF00897B),
+  Color(0xFFF4511E),
+  Color(0xFF6D4C41),
+  Color(0xFF3949AB),
+  Color(0xFFC0CA33),
+  Color(0xFFD81B60),
+];
 
 class _DashboardData {
   final int? catalogVersion;
@@ -234,6 +311,7 @@ class _StatCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
     return Card(
       child: Container(
         width: width,
@@ -241,7 +319,14 @@ class _StatCard extends StatelessWidget {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Icon(icon, color: Theme.of(context).colorScheme.primary),
+            Container(
+              padding: const EdgeInsets.all(8),
+              decoration: BoxDecoration(
+                color: scheme.primaryContainer,
+                borderRadius: BorderRadius.circular(10),
+              ),
+              child: Icon(icon, size: 20, color: scheme.onPrimaryContainer),
+            ),
             const SizedBox(height: 8),
             Text(
               value,

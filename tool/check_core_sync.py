@@ -35,6 +35,16 @@ MODEL_PAIR = (
 )
 MODEL_METHODS = ["toJson", "fromJson"]
 
+# Fields that exist ONLY in the admin model: seasonal availability windows for
+# admin-published art. The app's PixelArt.fromJson ignores unknown keys, so
+# these are deliberately not mirrored — lines mentioning them are excluded
+# from the wire-format comparison.
+ADMIN_ONLY_FIELDS = ("availableFrom", "availableUntil")
+
+
+def strip_admin_only(lines: list[str]) -> list[str]:
+    return [l for l in lines if not any(f in l for f in ADMIN_ONLY_FIELDS)]
+
 
 def normalize(code: str) -> list[str]:
     """Strip comments and blank lines so doc tweaks don't count as drift."""
@@ -80,8 +90,8 @@ def main():
     app_model = (app_repo / MODEL_PAIR[0]).read_text()
     admin_model = (ADMIN_ROOT / MODEL_PAIR[1]).read_text()
     for method in MODEL_METHODS:
-        a = normalize(extract_method(app_model, method))
-        b = normalize(extract_method(admin_model, method))
+        a = strip_admin_only(normalize(extract_method(app_model, method)))
+        b = strip_admin_only(normalize(extract_method(admin_model, method)))
         if a != b:
             failures.append(f"PixelArt.{method} differs between app and admin")
 

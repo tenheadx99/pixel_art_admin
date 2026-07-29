@@ -47,6 +47,7 @@ class _ArtworkCreatorScreenState extends State<ArtworkCreatorScreen> {
   final List<_QueuedImage> _queue = [];
   int _selected = 0;
   PixelArt? _preview;
+  String? _convertError;
   bool _converting = false;
   bool _publishing = false;
   Timer? _debounce;
@@ -141,12 +142,20 @@ class _ArtworkCreatorScreenState extends State<ArtworkCreatorScreen> {
     if (!mounted) return;
     try {
       final art = _convertOne(item, id: 'preview');
-      if (mounted) setState(() => _preview = art);
-    } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Conversion failed: $e')),
-        );
+        setState(() {
+          _preview = art;
+          _convertError = null;
+        });
+      }
+    } catch (e) {
+      // Shown persistently in the preview area — a transient snackbar is too
+      // easy to miss, leaving the preview inexplicably blank.
+      if (mounted) {
+        setState(() {
+          _preview = null;
+          _convertError = '$e';
+        });
       }
     } finally {
       if (mounted) setState(() => _converting = false);
@@ -240,12 +249,14 @@ class _ArtworkCreatorScreenState extends State<ArtworkCreatorScreen> {
     final catalog = context.read<CatalogService>();
     final flavorId = context.read<AdminState>().flavor.id;
 
-    var published = 0;
     try {
+      // Convert everything first, then commit the whole queue as ONE batch
+      // (one round trip, one catalogVersion bump, all-or-nothing).
+      final toPublish = <RemoteArtwork>[];
       for (var i = 0; i < _queue.length; i++) {
         final item = _queue[i];
         final id = '${FirestorePaths.remoteArtIdPrefix}${_slug(item.name)}_'
-            '${DateTime.now().millisecondsSinceEpoch}';
+            '${DateTime.now().millisecondsSinceEpoch + i}';
         PixelArt art;
         if (i == _selected && _preview != null) {
           final p = _preview!;
@@ -265,18 +276,16 @@ class _ArtworkCreatorScreenState extends State<ArtworkCreatorScreen> {
         } else {
           art = _convertOne(item, id: id);
         }
-        await catalog.publishArtwork(
-          flavorId,
-          RemoteArtwork(art: art, visible: !_publishAsDraft),
-        );
-        published++;
+        toPublish.add(RemoteArtwork(art: art, visible: !_publishAsDraft));
       }
+      await catalog.publishArtworks(flavorId, toPublish);
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             content: Text(_publishAsDraft
-                ? 'Saved $published draft(s) — publish from the Artworks tab'
-                : 'Published $published artwork(s)'),
+                ? 'Saved ${toPublish.length} draft(s) — publish from the '
+                    'Artworks tab'
+                : 'Published ${toPublish.length} artwork(s)'),
           ),
         );
         setState(() {
@@ -287,8 +296,7 @@ class _ArtworkCreatorScreenState extends State<ArtworkCreatorScreen> {
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-              content: Text('Publish failed after $published item(s): $e')),
+          SnackBar(content: Text('Publish failed — nothing was written: $e')),
         );
       }
     } finally {
@@ -508,11 +516,35 @@ class _ArtworkCreatorScreenState extends State<ArtworkCreatorScreen> {
           Container(
             height: isMobile ? 240 : 360,
             alignment: Alignment.center,
+            padding: const EdgeInsets.all(16),
             decoration: BoxDecoration(
               border: Border.all(color: Colors.grey.shade300),
               borderRadius: BorderRadius.circular(12),
             ),
-            child: const Text('Preview appears here'),
+            child: _convertError == null
+                ? const Text('Preview appears here')
+                : Column(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      Icon(Icons.broken_image_rounded,
+                          size: 40,
+                          color: Theme.of(context).colorScheme.error),
+                      const SizedBox(height: 8),
+                      Text(
+                        'Conversion failed',
+                        style: TextStyle(
+                          fontWeight: FontWeight.w600,
+                          color: Theme.of(context).colorScheme.error,
+                        ),
+                      ),
+                      const SizedBox(height: 4),
+                      Text(
+                        _convertError!,
+                        textAlign: TextAlign.center,
+                        style: Theme.of(context).textTheme.bodySmall,
+                      ),
+                    ],
+                  ),
           )
         else ...[
           Tooltip(

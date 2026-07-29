@@ -1,3 +1,4 @@
+import 'dart:math';
 import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
@@ -34,13 +35,20 @@ class ImageCropDialog extends StatefulWidget {
 }
 
 class _ImageCropDialogState extends State<ImageCropDialog> {
-  // Normalized 0..1 bounding box
+  // Normalized 0..1 bounding box, relative to the IMAGE (the crop canvas is
+  // laid out at the image's own aspect ratio, so these fractions map straight
+  // onto source pixels in ConverterService).
   double _left = 0.0;
   double _top = 0.0;
   double _width = 1.0;
   double _height = 1.0;
 
   String _selectedAspect = '1:1'; // Default to 1:1 Square
+
+  // Source dimensions, decoded async in initState. Needed both to lay out the
+  // crop canvas at the true aspect ratio and to make "1:1" square in pixels.
+  int? _imgW;
+  int? _imgH;
 
   @override
   void initState() {
@@ -50,36 +58,78 @@ class _ImageCropDialogState extends State<ImageCropDialog> {
       _top = widget.initialCrop!.top.clamp(0.0, 0.9);
       _width = widget.initialCrop!.width.clamp(0.1, 1.0 - _left);
       _height = widget.initialCrop!.height.clamp(0.1, 1.0 - _top);
-    } else {
-      _applyAspectRatio('1:1');
+      _selectedAspect = 'Free';
     }
+    decodeImageFromList(widget.imageBytes).then((image) {
+      if (!mounted) {
+        image.dispose();
+        return;
+      }
+      setState(() {
+        _imgW = image.width;
+        _imgH = image.height;
+        if (widget.initialCrop == null) _applyDefaultSquare();
+      });
+      image.dispose();
+    });
+  }
+
+  /// Largest centered square (in image pixels) — mirrors what the converter
+  /// would do to an uncropped image, so the default is a faithful preview.
+  void _applyDefaultSquare() {
+    final w = _imgW!, h = _imgH!;
+    final sidePx = min(w, h).toDouble();
+    _width = (sidePx / w).clamp(0.1, 1.0);
+    _height = (sidePx / h).clamp(0.1, 1.0);
+    _left = (1.0 - _width) / 2;
+    _top = (1.0 - _height) / 2;
+    _selectedAspect = '1:1';
+  }
+
+  /// Shrinks the current selection to a square in IMAGE PIXELS (normalized
+  /// width/height are only equal for square sources), keeping its center.
+  void _makeSquare() {
+    final w = _imgW, h = _imgH;
+    if (w == null || h == null) return;
+    final sidePx = min(_width * w, _height * h);
+    final cx = _left + _width / 2;
+    final cy = _top + _height / 2;
+    _width = (sidePx / w).clamp(0.1, 1.0);
+    _height = (sidePx / h).clamp(0.1, 1.0);
+    _left = (cx - _width / 2).clamp(0.0, 1.0 - _width);
+    _top = (cy - _height / 2).clamp(0.0, 1.0 - _height);
   }
 
   void _applyAspectRatio(String aspect) {
     setState(() {
       _selectedAspect = aspect;
-      switch (aspect) {
-        case '1:1':
-          final size = _width < _height ? _width : _height;
-          _width = size;
-          _height = size;
-          break;
-        case '4:3':
-          _width = 1.0;
-          _height = 0.75;
-          _left = 0.0;
-          _top = 0.125;
-          break;
-        case '16:9':
-          _width = 1.0;
-          _height = 0.5625;
-          _left = 0.0;
-          _top = 0.21875;
-          break;
-        case 'Free':
-        default:
-          break;
+      if (aspect == '1:1') _makeSquare();
+    });
+  }
+
+  /// Slider updates: while 1:1 is active the other axis follows so the
+  /// selection stays square in pixels.
+  void _setCropWidth(double val) {
+    setState(() {
+      _width = val;
+      if (_selectedAspect == '1:1' && _imgW != null) {
+        _height = (_width * _imgW! / _imgH!).clamp(0.1, 1.0 - _top);
+        _width = (_height * _imgH! / _imgW!).clamp(0.1, 1.0 - _left);
       }
+      _left = _left.clamp(0.0, 1.0 - _width);
+      _top = _top.clamp(0.0, 1.0 - _height);
+    });
+  }
+
+  void _setCropHeight(double val) {
+    setState(() {
+      _height = val;
+      if (_selectedAspect == '1:1' && _imgW != null) {
+        _width = (_height * _imgH! / _imgW!).clamp(0.1, 1.0 - _left);
+        _height = (_width * _imgW! / _imgH!).clamp(0.1, 1.0 - _top);
+      }
+      _left = _left.clamp(0.0, 1.0 - _width);
+      _top = _top.clamp(0.0, 1.0 - _height);
     });
   }
 
@@ -131,7 +181,7 @@ class _ImageCropDialogState extends State<ImageCropDialog> {
               children: [
                 const Text('Aspect Ratio:',
                     style: TextStyle(fontWeight: FontWeight.w600)),
-                for (final ratio in ['Free', '1:1', '4:3', '16:9'])
+                for (final ratio in ['Free', '1:1'])
                   ChoiceChip(
                     label: Text(ratio),
                     selected: _selectedAspect == ratio,
@@ -155,22 +205,27 @@ class _ImageCropDialogState extends State<ImageCropDialog> {
                 color: Colors.black87,
                 borderRadius: BorderRadius.circular(12),
               ),
-              child: ClipRRect(
+              child: _imgW == null
+                  ? const Center(child: CircularProgressIndicator())
+                  : ClipRRect(
                 borderRadius: BorderRadius.circular(12),
-                child: LayoutBuilder(
+                // The crop canvas matches the image's aspect ratio exactly, so
+                // normalized overlay coordinates ARE image coordinates — the
+                // letterbox bars around it are not croppable area.
+                child: Center(
+                  child: AspectRatio(
+                  aspectRatio: _imgW! / _imgH!,
+                  child: LayoutBuilder(
                   builder: (context, constraints) {
                     final boxW = constraints.maxWidth;
                     final boxH = constraints.maxHeight;
 
                     return Stack(
                       children: [
-                        // Background image centered
-                        Center(
+                        Positioned.fill(
                           child: Image.memory(
                             widget.imageBytes,
-                            fit: BoxFit.contain,
-                            width: boxW,
-                            height: boxH,
+                            fit: BoxFit.fill,
                           ),
                         ),
                         // Semi-transparent overlay mask
@@ -242,10 +297,18 @@ class _ImageCropDialogState extends State<ImageCropDialog> {
                       ],
                     );
                   },
+                  ),
+                  ),
                 ),
               ),
             ),
-            const SizedBox(height: 16),
+            const SizedBox(height: 8),
+            Text(
+              'The final artwork is always square — non-square crops are '
+              'center-cropped during conversion.',
+              style: Theme.of(context).textTheme.bodySmall,
+            ),
+            const SizedBox(height: 8),
             // Crop Region Sliders (X, Y, Width, Height controls for fine tuning)
             Row(
               children: [
@@ -259,7 +322,7 @@ class _ImageCropDialogState extends State<ImageCropDialog> {
                         value: _width,
                         min: 0.1,
                         max: (1.0 - _left).clamp(0.1, 1.0),
-                        onChanged: (val) => setState(() => _width = val),
+                        onChanged: _setCropWidth,
                       ),
                     ],
                   ),
@@ -275,7 +338,7 @@ class _ImageCropDialogState extends State<ImageCropDialog> {
                         value: _height,
                         min: 0.1,
                         max: (1.0 - _top).clamp(0.1, 1.0),
-                        onChanged: (val) => setState(() => _height = val),
+                        onChanged: _setCropHeight,
                       ),
                     ],
                   ),
