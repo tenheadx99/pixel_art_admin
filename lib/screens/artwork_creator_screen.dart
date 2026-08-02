@@ -56,9 +56,34 @@ class _ArtworkCreatorScreenState extends State<ArtworkCreatorScreen> {
   int? _mergeFrom;
 
   // Grid sizes the app supports plus larger showcase sizes; 128 caps the
-  // Firestore doc at ~48 KB and the main-thread conversion stall.
+  // Firestore doc at ~48 KB and the main-thread conversion stall. Larger art
+  // is only published via the split toggle below, which the app colors one
+  // 64x64 tile at a time.
   static const _gridSizes = [16, 24, 32, 48, 64, 96, 128];
   int _gridSize = 32;
+
+  /// Split-artwork mode: one large doc (120→~42 KB … 192→~110 KB) the app
+  /// slices into NxN tiles. Conversion stalls the main thread up to ~2x
+  /// longer than 128 — one-time, behind the busy indicator.
+  ///
+  /// Sizes are multiples of 12 (LCM of 2/3/4) so every grid supports all
+  /// three part layouts.
+  static const _splitGridSizes = [120, 144, 168, 192];
+  int _splitGridSize = 192;
+  int _splitParts = 4;
+
+  /// Parts from {2,3,4} that divide the grid evenly with tiles at or below
+  /// 96px — the largest canvas the app has shipped (96×96 catalog art).
+  List<int> _validSplitParts(int gridSize) => [
+        for (final p in const [2, 3, 4])
+          if (gridSize % p == 0 && gridSize ~/ p <= 96) p,
+      ];
+
+  /// First app release that understands `partsX`/`partsY`; older builds skip
+  /// the doc entirely (mergeCatalog checks `minAppVersion`). Keep in sync
+  /// with the release that ships split support.
+  static const _splitMinAppVersion = '1.0.12';
+  bool _splitLarge = false;
   double _maxColors = 16;
   double _brightness = 0.0;
   double _contrast = 0.0;
@@ -167,7 +192,9 @@ class _ArtworkCreatorScreenState extends State<ArtworkCreatorScreen> {
       bytes: item.bytes,
       id: id,
       name: item.name.isEmpty ? 'Untitled' : item.name,
-      gridSize: _gridSize,
+      gridSize: _splitLarge ? _splitGridSize : _gridSize,
+      partsX: _splitLarge ? _splitParts : 1,
+      partsY: _splitLarge ? _splitParts : 1,
       maxColors: _maxColors.round(),
       cropRect: item.cropRect,
       brightness: _brightness,
@@ -272,11 +299,17 @@ class _ArtworkCreatorScreenState extends State<ArtworkCreatorScreen> {
                 : _category.text.trim(),
             difficulty: _difficulty,
             isPremium: _isPremium,
+            partsX: p.partsX,
+            partsY: p.partsY,
           );
         } else {
           art = _convertOne(item, id: id);
         }
-        toPublish.add(RemoteArtwork(art: art, visible: !_publishAsDraft));
+        toPublish.add(RemoteArtwork(
+          art: art,
+          visible: !_publishAsDraft,
+          minAppVersion: art.isSplit ? _splitMinAppVersion : null,
+        ));
       }
       await catalog.publishArtworks(flavorId, toPublish);
       if (mounted) {
@@ -392,17 +425,92 @@ class _ArtworkCreatorScreenState extends State<ArtworkCreatorScreen> {
           ),
         ),
         const SizedBox(height: 16),
-        Text('Grid size (long edge): $_gridSize'),
+        SwitchListTile(
+          contentPadding: EdgeInsets.zero,
+          title: Text('Large artwork — split into '
+              '$_splitParts×$_splitParts ($_splitGridSize×$_splitGridSize)'),
+          subtitle: Text('The app colors it one '
+              '${_splitGridSize ~/ _splitParts}×${_splitGridSize ~/ _splitParts} '
+              'part at a time; requires app $_splitMinAppVersion+'),
+          value: _splitLarge,
+          onChanged: (v) {
+            setState(() => _splitLarge = v);
+            _scheduleConvert();
+          },
+        ),
+        if (_splitLarge) ...[
+          Padding(
+            padding: const EdgeInsets.only(bottom: 8),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.center,
+              children: [
+                const Text('Split grid:'),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Wrap(
+                    spacing: 6,
+                    runSpacing: 6,
+                    children: [
+                      for (final size in _splitGridSizes)
+                        ChoiceChip(
+                          label: Text('$size'),
+                          selected: _splitGridSize == size,
+                          onSelected: (_) {
+                            setState(() {
+                              _splitGridSize = size;
+                              final valid = _validSplitParts(size);
+                              if (!valid.contains(_splitParts)) {
+                                _splitParts = valid.last;
+                              }
+                            });
+                            _scheduleConvert();
+                          },
+                        ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+          Padding(
+            padding: const EdgeInsets.only(bottom: 8),
+            child: Row(
+              children: [
+                const Text('Parts:'),
+                const SizedBox(width: 12),
+                SegmentedButton<int>(
+                  segments: [
+                    for (final p in _validSplitParts(_splitGridSize))
+                      ButtonSegment(
+                        value: p,
+                        label: Text('$p×$p (${_splitGridSize ~/ p}px)'),
+                      ),
+                  ],
+                  selected: {_splitParts},
+                  onSelectionChanged: (s) {
+                    setState(() => _splitParts = s.first);
+                    _scheduleConvert();
+                  },
+                ),
+              ],
+            ),
+          ),
+        ],
+        Text(_splitLarge
+            ? 'Grid size: $_splitGridSize ($_splitParts×$_splitParts split)'
+            : 'Grid size (long edge): $_gridSize'),
         Slider(
           value: _gridSizes.indexOf(_gridSize).toDouble(),
           min: 0,
           max: (_gridSizes.length - 1).toDouble(),
           divisions: _gridSizes.length - 1,
           label: '$_gridSize',
-          onChanged: (v) {
-            setState(() => _gridSize = _gridSizes[v.round()]);
-            _scheduleConvert();
-          },
+          onChanged: _splitLarge
+              ? null
+              : (v) {
+                  setState(() => _gridSize = _gridSizes[v.round()]);
+                  _scheduleConvert();
+                },
         ),
         Text('Max colors: ${_maxColors.round()}'),
         Slider(
@@ -564,6 +672,17 @@ class _ArtworkCreatorScreenState extends State<ArtworkCreatorScreen> {
                     gemStyle: flavor.gemStyle,
                     size: isMobile ? 260 : 360,
                   ),
+                  if (preview.isSplit)
+                    Positioned.fill(
+                      child: IgnorePointer(
+                        child: CustomPaint(
+                          painter: _TileBoundaryPainter(
+                            partsX: preview.partsX,
+                            partsY: preview.partsY,
+                          ),
+                        ),
+                      ),
+                    ),
                   Positioned(
                     right: 8,
                     bottom: 8,
@@ -585,7 +704,8 @@ class _ArtworkCreatorScreenState extends State<ArtworkCreatorScreen> {
           Text(
             '${preview.gridWidth}x${preview.gridHeight} • '
             '${preview.colorCount} colors • '
-            '${preview.fillableCells} fillable cells',
+            '${preview.fillableCells} fillable cells'
+            '${preview.isSplit ? ' • ${preview.partsX}×${preview.partsY} split' : ''}',
             style: Theme.of(context).textTheme.bodySmall,
           ),
 
@@ -668,4 +788,32 @@ class _ArtworkCreatorScreenState extends State<ArtworkCreatorScreen> {
     );
   }
 
+}
+
+/// Dashed-free simple tile boundary lines drawn over the split-artwork
+/// preview so the admin sees how the app will cut it into parts.
+class _TileBoundaryPainter extends CustomPainter {
+  final int partsX;
+  final int partsY;
+
+  _TileBoundaryPainter({required this.partsX, required this.partsY});
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final paint = Paint()
+      ..color = Colors.white.withValues(alpha: 0.75)
+      ..strokeWidth = 1.5;
+    for (var i = 1; i < partsX; i++) {
+      final x = size.width * i / partsX;
+      canvas.drawLine(Offset(x, 0), Offset(x, size.height), paint);
+    }
+    for (var i = 1; i < partsY; i++) {
+      final y = size.height * i / partsY;
+      canvas.drawLine(Offset(0, y), Offset(size.width, y), paint);
+    }
+  }
+
+  @override
+  bool shouldRepaint(covariant _TileBoundaryPainter oldDelegate) =>
+      oldDelegate.partsX != partsX || oldDelegate.partsY != partsY;
 }

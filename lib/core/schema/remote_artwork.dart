@@ -8,10 +8,16 @@ class RemoteArtwork {
   final bool visible;
   final int sortOrder;
 
+  /// Minimum app version able to render this doc (null = any). Old builds
+  /// skip gated docs during catalog merge — set it when the artwork uses
+  /// schema features they can't handle (e.g. split artworks).
+  final String? minAppVersion;
+
   const RemoteArtwork({
     required this.art,
     this.visible = true,
     this.sortOrder = 0,
+    this.minAppVersion,
   });
 
   factory RemoteArtwork.fromMap(Map<String, dynamic> map) {
@@ -19,6 +25,7 @@ class RemoteArtwork {
       art: PixelArt.fromJson(map),
       visible: map['visible'] as bool? ?? true,
       sortOrder: (map['sortOrder'] as num?)?.toInt() ?? 0,
+      minAppVersion: map['minAppVersion'] as String?,
     );
   }
 
@@ -27,6 +34,7 @@ class RemoteArtwork {
       ...art.toJson(),
       'visible': visible,
       'sortOrder': sortOrder,
+      if (minAppVersion != null) 'minAppVersion': minAppVersion,
     };
   }
 

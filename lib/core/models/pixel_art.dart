@@ -21,6 +21,11 @@ class PixelArt {
   final DateTime? availableFrom;
   final DateTime? availableUntil;
 
+  /// Uniform split layout for large artworks (1x1 = not split). A split
+  /// artwork is colored one tile at a time; grid dims must divide evenly.
+  final int partsX;
+  final int partsY;
+
   PixelArt({
     required this.id,
     required this.name,
@@ -34,9 +39,16 @@ class PixelArt {
     this.isPremium = false,
     this.availableFrom,
     this.availableUntil,
+    this.partsX = 1,
+    this.partsY = 1,
   });
 
   int get totalCells => gridWidth * gridHeight;
+
+  bool get isSplit => partsX > 1 || partsY > 1;
+  int get partCount => partsX * partsY;
+  int get partWidth => gridWidth ~/ partsX;
+  int get partHeight => gridHeight ~/ partsY;
 
   // Single lazy scan shared by both getters (two separate late finals would
   // each walk the whole grid).
@@ -68,6 +80,8 @@ class PixelArt {
     String? category,
     int? difficulty,
     bool? isPremium,
+    int? partsX,
+    int? partsY,
   }) {
     return PixelArt(
       id: id,
@@ -82,6 +96,8 @@ class PixelArt {
       isPremium: isPremium ?? this.isPremium,
       availableFrom: availableFrom,
       availableUntil: availableUntil,
+      partsX: partsX ?? this.partsX,
+      partsY: partsY ?? this.partsY,
     );
   }
 
@@ -100,6 +116,7 @@ class PixelArt {
         'availableFrom': availableFrom!.toIso8601String(),
       if (availableUntil != null)
         'availableUntil': availableUntil!.toIso8601String(),
+      if (partsX > 1 || partsY > 1) ...{'partsX': partsX, 'partsY': partsY},
     };
   }
 
@@ -118,16 +135,17 @@ class PixelArt {
     return PixelArt(
       id: json['id'] as String,
       name: json['name'] as String,
-      gridWidth: json['gridWidth'] as int,
-      gridHeight: json['gridHeight'] as int,
+      gridWidth: (json['gridWidth'] as num).toInt(),
+      gridHeight: (json['gridHeight'] as num).toInt(),
       grid: grid,
       colorMap: colorMap,
       category: json['category'] as String? ?? 'General',
-      difficulty: json['difficulty'] as int? ?? 1,
+      difficulty: (json['difficulty'] as num?)?.toInt() ?? 1,
       isPremium: json['isPremium'] as bool? ?? false,
       availableFrom: DateTime.tryParse(json['availableFrom'] as String? ?? ''),
-      availableUntil:
-          DateTime.tryParse(json['availableUntil'] as String? ?? ''),
+      availableUntil: DateTime.tryParse(json['availableUntil'] as String? ?? ''),
+      partsX: (json['partsX'] as num?)?.toInt() ?? 1,
+      partsY: (json['partsY'] as num?)?.toInt() ?? 1,
     );
   }
 }

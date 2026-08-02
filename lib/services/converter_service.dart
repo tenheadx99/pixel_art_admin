@@ -32,6 +32,8 @@ class ConverterService {
     int difficulty = 1,
     bool isPremium = false,
     bool removeWhiteBackground = false,
+    int partsX = 1,
+    int partsY = 1,
   }) {
     // Decode here (not via the mirrored ImageProcessingService, whose `!`
     // would surface as a cryptic null-check error) so bad files fail clearly.
@@ -107,6 +109,8 @@ class ConverterService {
       category: category,
       difficulty: difficulty,
       isPremium: isPremium,
+      partsX: partsX,
+      partsY: partsY,
     );
   }
 
