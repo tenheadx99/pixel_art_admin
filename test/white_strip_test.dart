@@ -17,7 +17,8 @@ void main() {
       bytes: bytes,
       id: 'p',
       name: 'n',
-      gridSize: 16,
+      gridWidth: 16,
+      gridHeight: 16,
       maxColors: 8,
       removeWhiteBackground: true,
     );
@@ -41,7 +42,8 @@ void main() {
       bytes: bytes,
       id: 'p',
       name: 'n',
-      gridSize: 16,
+      gridWidth: 16,
+      gridHeight: 16,
       maxColors: 8,
       removeWhiteBackground: true,
     );

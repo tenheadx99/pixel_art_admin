@@ -21,7 +21,8 @@ void main() {
       bytes: gradientPng(96),
       id: 'p',
       name: 'n',
-      gridSize: 192,
+      gridWidth: 192,
+      gridHeight: 192,
       maxColors: 16,
       partsX: 3,
       partsY: 3,
@@ -34,12 +35,39 @@ void main() {
     expect(art.partHeight, 64);
   });
 
+  test('portrait conversion crops to 3:4 and keeps square tiles', () {
+    final art = ConverterService().convert(
+      bytes: gradientPng(96), // square source, center-cropped to 3:4
+      id: 'p',
+      name: 'n',
+      gridWidth: 36,
+      gridHeight: 48,
+      maxColors: 8,
+      partsX: 3,
+      partsY: 4,
+    );
+    expect(art.gridWidth, 36);
+    expect(art.gridHeight, 48);
+    expect(art.partCount, 12);
+    expect(art.partWidth, 12);
+    expect(art.partHeight, 12);
+    // Fully opaque source: the aspect crop must not create holes.
+    expect(art.fillableCells, 36 * 48);
+
+    final back = PixelArt.fromJson(art.toJson());
+    expect(back.gridWidth, 36);
+    expect(back.gridHeight, 48);
+    expect(back.partsX, 3);
+    expect(back.partsY, 4);
+  });
+
   test('split fields survive the wire format round-trip', () {
     final art = ConverterService().convert(
       bytes: gradientPng(64),
       id: 'p',
       name: 'n',
-      gridSize: 32,
+      gridWidth: 32,
+      gridHeight: 32,
       maxColors: 8,
       partsX: 2,
       partsY: 2,
@@ -52,7 +80,8 @@ void main() {
       bytes: gradientPng(64),
       id: 'p',
       name: 'n',
-      gridSize: 32,
+      gridWidth: 32,
+      gridHeight: 32,
       maxColors: 8,
     );
     expect(plain.toJson().containsKey('partsX'), isFalse);

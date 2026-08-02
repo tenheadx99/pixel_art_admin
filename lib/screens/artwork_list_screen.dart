@@ -12,6 +12,7 @@ import '../core/schema/firestore_paths.dart';
 import '../core/schema/remote_artwork.dart';
 import '../services/catalog_service.dart';
 import '../state/admin_state.dart';
+import 'artwork_editor_screen.dart';
 import '../widgets/art_preview.dart';
 import '../widgets/artwork_preview_dialog.dart';
 
@@ -200,6 +201,21 @@ class _ArtworkListScreenState extends State<ArtworkListScreen> {
     } finally {
       if (mounted) setState(() => _busy = false);
     }
+  }
+
+  /// Opens the palette editor; reloads when it pops with `true` (saved).
+  Future<void> _openEditor(CatalogEntry entry, bool gemStyle) async {
+    final changed = await Navigator.push<bool>(
+      context,
+      MaterialPageRoute(
+        builder: (_) => ArtworkEditorScreen(
+          entry: entry,
+          flavorId: _flavorId,
+          gemStyle: gemStyle,
+        ),
+      ),
+    );
+    if (changed == true) _load();
   }
 
   Future<void> _toggleHidden(CatalogEntry entry) {
@@ -877,6 +893,13 @@ class _ArtworkListScreenState extends State<ArtworkListScreen> {
     final isSelected = _selectedArtIds.contains(art.id);
 
     final actionButtons = [
+      IconButton(
+        tooltip: entry.isBundled
+            ? 'Edit palette (saves as remote copy)'
+            : 'Edit palette & details',
+        icon: const Icon(Icons.edit_rounded),
+        onPressed: () => _openEditor(entry, gemStyle),
+      ),
       IconButton(
         tooltip: entry.hidden || isDraft
             ? 'Publish / show in app'

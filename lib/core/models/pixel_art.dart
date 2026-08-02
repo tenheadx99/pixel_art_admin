@@ -101,6 +101,31 @@ class PixelArt {
     );
   }
 
+  /// Copy with new grid/palette data, preserving every other field. Palette
+  /// edits must go through this (not [copyWith], which deliberately can't
+  /// touch grid data) so a fresh instance resets the lazy grid-scan cache.
+  PixelArt copyWithGrid({
+    List<List<int>>? grid,
+    Map<int, Color>? colorMap,
+  }) {
+    return PixelArt(
+      id: id,
+      name: name,
+      gridWidth: gridWidth,
+      gridHeight: gridHeight,
+      grid: grid ?? this.grid,
+      colorMap: colorMap ?? this.colorMap,
+      thumbnailPath: thumbnailPath,
+      category: category,
+      difficulty: difficulty,
+      isPremium: isPremium,
+      availableFrom: availableFrom,
+      availableUntil: availableUntil,
+      partsX: partsX,
+      partsY: partsY,
+    );
+  }
+
   Map<String, dynamic> toJson() {
     return {
       'id': id,

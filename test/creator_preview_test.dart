@@ -63,9 +63,9 @@ Future<void> _pumpCreatorAndPick(WidgetTester tester, Flavor flavor) async {
     ),
   );
 
-  expect(find.text('Preview appears here'), findsOneWidget);
+  expect(find.text('No images yet'), findsOneWidget);
 
-  await tester.tap(find.textContaining('Choose images'));
+  await tester.tap(find.textContaining('Choose images').first);
   await tester.pump(); // picker future resolves, queue populated
   await tester.pump(Duration.zero); // immediate debounce timer fires
   await tester.pump(const Duration(milliseconds: 30)); // pre-convert delay

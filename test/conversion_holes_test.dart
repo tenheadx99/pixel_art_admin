@@ -21,7 +21,8 @@ void main() {
         bytes: bytes,
         id: 'p',
         name: 'n',
-        gridSize: 32,
+        gridWidth: 32,
+      gridHeight: 32,
         maxColors: maxColors,
       );
       final holes =

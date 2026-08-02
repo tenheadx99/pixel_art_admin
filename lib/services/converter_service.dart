@@ -1,4 +1,5 @@
-import 'dart:ui' show Rect;
+import 'dart:math' as math;
+import 'dart:ui' show Color, Rect;
 import 'dart:typed_data';
 
 import 'package:image/image.dart' as img;
@@ -23,7 +24,8 @@ class ConverterService {
     required Uint8List bytes,
     required String id,
     required String name,
-    required int gridSize,
+    required int gridWidth,
+    required int gridHeight,
     required int maxColors,
     Rect? cropRect,
     double brightness = 0.0,
@@ -67,17 +69,22 @@ class ConverterService {
       );
     }
 
-    // Enforce 1:1 square aspect ratio: center-crop non-square source images.
-    if (source.width != source.height) {
-      final squareSize = source.width < source.height ? source.width : source.height;
-      final cropX = (source.width - squareSize) ~/ 2;
-      final cropY = (source.height - squareSize) ~/ 2;
+    // Center-crop the source to the target grid's aspect ratio, so the
+    // downscale never distorts (portrait/landscape presets included).
+    final targetAR = gridWidth / gridHeight;
+    final cropW = source.width < source.height * targetAR
+        ? source.width
+        : (source.height * targetAR).round().clamp(1, source.width);
+    final cropH = source.height < source.width / targetAR
+        ? source.height
+        : (source.width / targetAR).round().clamp(1, source.height);
+    if (cropW != source.width || cropH != source.height) {
       source = img.copyCrop(
         source,
-        x: cropX,
-        y: cropY,
-        width: squareSize,
-        height: squareSize,
+        x: (source.width - cropW) ~/ 2,
+        y: (source.height - cropH) ~/ 2,
+        width: cropW,
+        height: cropH,
       );
     }
 
@@ -88,9 +95,6 @@ class ConverterService {
     if (removeWhiteBackground) {
       source = _stripWhiteBackground(source);
     }
-
-    final gridWidth = gridSize;
-    final gridHeight = gridSize;
 
     final scaled = removeWhiteBackground
         ? _downscaleAlphaWeighted(source, gridWidth, gridHeight)
@@ -192,16 +196,103 @@ class ConverterService {
         [for (final cell in row) cell == from ? to : cell],
     ];
     final colorMap = Map.of(art.colorMap)..remove(from);
-    return PixelArt(
-      id: art.id,
-      name: art.name,
-      gridWidth: art.gridWidth,
-      gridHeight: art.gridHeight,
-      grid: grid,
-      colorMap: colorMap,
-      category: art.category,
-      difficulty: art.difficulty,
-      isPremium: art.isPremium,
-    );
+    return art.copyWithGrid(grid: grid, colorMap: colorMap);
+  }
+
+  /// Reassigns palette number [number] to [newColor] — every cell painted
+  /// with that number changes color; the grid itself is untouched.
+  static PixelArt replaceColor(PixelArt art, int number, Color newColor) {
+    if (!art.colorMap.containsKey(number)) return art;
+    final colorMap = Map.of(art.colorMap)..[number] = newColor;
+    return art.copyWithGrid(colorMap: colorMap);
+  }
+
+  /// Erases a palette color: its cells become empty (0) and the number is
+  /// dropped from the palette. Numbers may become sparse, which the app
+  /// handles.
+  static PixelArt removeColor(PixelArt art, int number) {
+    if (!art.colorMap.containsKey(number)) return art;
+    final grid = [
+      for (final row in art.grid)
+        [for (final cell in row) cell == number ? 0 : cell],
+    ];
+    final colorMap = Map.of(art.colorMap)..remove(number);
+    return art.copyWithGrid(grid: grid, colorMap: colorMap);
+  }
+
+  /// Cells painted per palette number. Palette keys with no cells report 0 —
+  /// those are orphans left by edits, safe to remove.
+  static Map<int, int> usageCounts(PixelArt art) {
+    final counts = {for (final n in art.colorMap.keys) n: 0};
+    for (final row in art.grid) {
+      for (final cell in row) {
+        if (cell > 0 && counts.containsKey(cell)) {
+          counts[cell] = counts[cell]! + 1;
+        }
+      }
+    }
+    return counts;
+  }
+
+  /// Renumbers the palette densely 1..N (keeping relative order), dropping
+  /// palette entries no cell uses. Purely cosmetic for the app — it derives
+  /// its palette from the grid — but keeps admin palettes tidy after merges
+  /// and removals.
+  static PixelArt compactPalette(PixelArt art) {
+    final used = art.usedNumbers.toList()..sort();
+    // Already dense 1..N with no orphan palette entries — nothing to do.
+    final alreadyCompact = art.colorMap.length == used.length &&
+        used.length == (used.isEmpty ? 0 : used.last);
+    if (alreadyCompact) return art;
+    final remap = {for (final (i, n) in used.indexed) n: i + 1};
+    final grid = [
+      for (final row in art.grid)
+        [for (final cell in row) cell == 0 ? 0 : (remap[cell] ?? 0)],
+    ];
+    final colorMap = {
+      for (final n in used)
+        if (art.colorMap[n] != null) remap[n]!: art.colorMap[n]!,
+    };
+    return art.copyWithGrid(grid: grid, colorMap: colorMap);
+  }
+
+  /// Distance between two colors in RGB space, 0..~441.
+  static double colorDistance(Color a, Color b) {
+    final dr = (a.r - b.r) * 255.0;
+    final dg = (a.g - b.g) * 255.0;
+    final db = (a.b - b.b) * 255.0;
+    return math.sqrt(dr * dr + dg * dg + db * db);
+  }
+
+  /// Repeatedly merges the closest palette pair while their RGB distance is
+  /// at or below [threshold], folding the less-used color into the more-used
+  /// one. Returns the art unchanged when nothing is close enough.
+  static PixelArt mergeSimilar(PixelArt art, double threshold) {
+    var current = art;
+    while (current.colorMap.length > 1) {
+      final counts = usageCounts(current);
+      final numbers = current.colorMap.keys.toList()..sort();
+      var bestDist = double.infinity;
+      int? bestA, bestB;
+      for (var i = 0; i < numbers.length; i++) {
+        for (var j = i + 1; j < numbers.length; j++) {
+          final d = colorDistance(
+            current.colorMap[numbers[i]]!,
+            current.colorMap[numbers[j]]!,
+          );
+          if (d < bestDist) {
+            bestDist = d;
+            bestA = numbers[i];
+            bestB = numbers[j];
+          }
+        }
+      }
+      if (bestA == null || bestB == null || bestDist > threshold) break;
+      // Keep the color that covers more cells.
+      final keep = (counts[bestA] ?? 0) >= (counts[bestB] ?? 0) ? bestA : bestB;
+      final drop = keep == bestA ? bestB : bestA;
+      current = mergeColors(current, drop, keep);
+    }
+    return current;
   }
 }

@@ -41,4 +41,16 @@ class RemoteArtwork {
   /// Remote ids must be collision-proof against bundled ids.
   static bool hasRemoteId(String id) =>
       id.startsWith(FirestorePaths.remoteArtIdPrefix);
+
+  /// First app release that renders split and non-square artworks (the part
+  /// picker, and the aspect-correct minimap/preview fixes). Keep in sync with
+  /// the release that ships those features.
+  static const splitMinAppVersion = '1.0.12';
+
+  /// The [minAppVersion] value [art] requires, or null when any build can
+  /// render it.
+  static String? requiredMinAppVersion(PixelArt art) =>
+      art.isSplit || art.gridWidth != art.gridHeight
+          ? splitMinAppVersion
+          : null;
 }

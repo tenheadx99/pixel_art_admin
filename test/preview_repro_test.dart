@@ -19,7 +19,8 @@ void main() {
       bytes: _redPng(),
       id: 'preview',
       name: 'test',
-      gridSize: 16,
+      gridWidth: 16,
+      gridHeight: 16,
       maxColors: 8,
     );
     expect(art.fillableCells, greaterThan(0));
@@ -31,7 +32,8 @@ void main() {
       bytes: _redPng(),
       id: 'preview',
       name: 'test',
-      gridSize: 16,
+      gridWidth: 16,
+      gridHeight: 16,
       maxColors: 8,
     );
     final key = GlobalKey();

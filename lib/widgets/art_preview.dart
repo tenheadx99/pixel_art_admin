@@ -10,11 +10,17 @@ class ArtPreview extends StatelessWidget {
   final bool gemStyle;
   final double size;
 
+  /// Optional widget stacked over the artwork itself, inside its aspect box —
+  /// e.g. split tile boundaries. Stacking over the outer square container
+  /// instead would misalign on letterboxed portrait/landscape art.
+  final Widget? overlay;
+
   const ArtPreview({
     super.key,
     required this.art,
     this.gemStyle = false,
     this.size = 96,
+    this.overlay,
   });
 
   @override
@@ -30,14 +36,20 @@ class ArtPreview extends StatelessWidget {
       child: Center(
         child: AspectRatio(
           aspectRatio: art.gridWidth / art.gridHeight,
-          child: RepaintBoundary(
-            child: CustomPaint(
-              painter: ArtPreviewPainter(art: art, gemStyle: gemStyle),
-              // Static grid art: hint the compositor to raster-cache the
-              // boundary layer so list scrolling doesn't re-rasterize it.
-              isComplex: true,
-              willChange: false,
-            ),
+          child: Stack(
+            fit: StackFit.expand,
+            children: [
+              RepaintBoundary(
+                child: CustomPaint(
+                  painter: ArtPreviewPainter(art: art, gemStyle: gemStyle),
+                  // Static grid art: hint the compositor to raster-cache the
+                  // boundary layer so list scrolling doesn't re-rasterize it.
+                  isComplex: true,
+                  willChange: false,
+                ),
+              ),
+              ?overlay,
+            ],
           ),
         ),
       ),

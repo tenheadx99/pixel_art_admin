@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:math' as math;
 
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
@@ -70,19 +71,63 @@ class _ArtworkCreatorScreenState extends State<ArtworkCreatorScreen> {
   /// three part layouts.
   static const _splitGridSizes = [120, 144, 168, 192];
   int _splitGridSize = 192;
-  int _splitParts = 4;
+  int _splitPartsX = 4;
+  int _splitPartsY = 4;
 
-  /// Parts from {2,3,4} that divide the grid evenly with tiles at or below
-  /// 96px — the largest canvas the app has shipped (96×96 catalog art).
-  List<int> _validSplitParts(int gridSize) => [
-        for (final p in const [2, 3, 4])
-          if (gridSize % p == 0 && gridSize ~/ p <= 96) p,
-      ];
+  /// Artwork aspect preset; the source is center-cropped to it. The 3:4
+  /// short edge stays a whole number for every offered grid size (all are
+  /// multiples of 4).
+  _ArtAspect _aspect = _ArtAspect.square;
+
+  /// Target grid dims for a given long edge under the current aspect.
+  (int, int) _dimsFor(int longEdge) => switch (_aspect) {
+        _ArtAspect.square => (longEdge, longEdge),
+        _ArtAspect.portrait => (longEdge * 3 ~/ 4, longEdge),
+        _ArtAspect.landscape => (longEdge, longEdge * 3 ~/ 4),
+      };
+
+  (int, int) get _targetDims =>
+      _dimsFor(_splitLarge ? _splitGridSize : _gridSize);
+
+  (int, int) get _splitDims => _dimsFor(_splitGridSize);
+
+  /// Split layouts valid for a w×h grid: candidates match the aspect (3×4
+  /// only on portrait, 4×3 on landscape), divide each axis evenly, and keep
+  /// tiles at or below 96px — the largest canvas the app has shipped.
+  List<(int, int)> _validSplitLayouts(int w, int h) {
+    final candidates = switch (_aspect) {
+      _ArtAspect.square => const [(2, 2), (3, 3), (4, 4)],
+      _ArtAspect.portrait => const [(2, 2), (3, 3), (3, 4), (4, 4)],
+      _ArtAspect.landscape => const [(2, 2), (3, 3), (4, 3), (4, 4)],
+    };
+    return [
+      for (final (px, py) in candidates)
+        if (w % px == 0 && h % py == 0 && w ~/ px <= 96 && h ~/ py <= 96)
+          (px, py),
+    ];
+  }
+
+  /// Keeps the selected split layout valid when the aspect or grid changes,
+  /// preferring the aspect-matched layout (3×4 portrait / 4×3 landscape —
+  /// square tiles).
+  void _fixSplitLayout() {
+    final (w, h) = _splitDims;
+    final valid = _validSplitLayouts(w, h);
+    if (valid.contains((_splitPartsX, _splitPartsY))) return;
+    final preferred = switch (_aspect) {
+      _ArtAspect.square => (4, 4),
+      _ArtAspect.portrait => (3, 4),
+      _ArtAspect.landscape => (4, 3),
+    };
+    final (px, py) = valid.contains(preferred) ? preferred : valid.last;
+    _splitPartsX = px;
+    _splitPartsY = py;
+  }
 
   /// First app release that understands `partsX`/`partsY`; older builds skip
   /// the doc entirely (mergeCatalog checks `minAppVersion`). Keep in sync
   /// with the release that ships split support.
-  static const _splitMinAppVersion = '1.0.12';
+  static const _splitMinAppVersion = RemoteArtwork.splitMinAppVersion;
   bool _splitLarge = false;
   double _maxColors = 16;
   double _brightness = 0.0;
@@ -132,6 +177,11 @@ class _ArtworkCreatorScreenState extends State<ArtworkCreatorScreen> {
       context,
       bytes: item.bytes,
       initialCrop: item.cropRect,
+      initialAspect: switch (_aspect) {
+        _ArtAspect.square => '1:1',
+        _ArtAspect.portrait => '3:4',
+        _ArtAspect.landscape => '4:3',
+      },
     );
     setState(() {
       item.cropRect = cropResult;
@@ -188,13 +238,15 @@ class _ArtworkCreatorScreenState extends State<ArtworkCreatorScreen> {
   }
 
   PixelArt _convertOne(_QueuedImage item, {required String id}) {
+    final (gridWidth, gridHeight) = _targetDims;
     return _converter.convert(
       bytes: item.bytes,
       id: id,
       name: item.name.isEmpty ? 'Untitled' : item.name,
-      gridSize: _splitLarge ? _splitGridSize : _gridSize,
-      partsX: _splitLarge ? _splitParts : 1,
-      partsY: _splitLarge ? _splitParts : 1,
+      gridWidth: gridWidth,
+      gridHeight: gridHeight,
+      partsX: _splitLarge ? _splitPartsX : 1,
+      partsY: _splitLarge ? _splitPartsY : 1,
       maxColors: _maxColors.round(),
       cropRect: item.cropRect,
       brightness: _brightness,
@@ -213,34 +265,37 @@ class _ArtworkCreatorScreenState extends State<ArtworkCreatorScreen> {
 
     showDialog(
       context: context,
-      builder: (context) => AlertDialog(
-        title: Text('JSON Artwork Spec — ${preview.name}'),
-        content: SizedBox(
-          width: 540,
-          height: 360,
-          child: SelectableText(
-            jsonString,
-            style: const TextStyle(fontFamily: 'monospace', fontSize: 12),
+      builder: (context) {
+        final screen = MediaQuery.of(context).size;
+        return AlertDialog(
+          title: Text('JSON Artwork Spec — ${preview.name}'),
+          content: SizedBox(
+            width: math.min(540, screen.width - 80),
+            height: math.min(360, screen.height - 220),
+            child: SelectableText(
+              jsonString,
+              style: const TextStyle(fontFamily: 'monospace', fontSize: 12),
+            ),
           ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context),
-            child: const Text('Close'),
-          ),
-          FilledButton.icon(
-            icon: const Icon(Icons.copy_rounded),
-            label: const Text('Copy JSON'),
-            onPressed: () {
-              Clipboard.setData(ClipboardData(text: jsonString));
-              Navigator.pop(context);
-              ScaffoldMessenger.of(context).showSnackBar(
-                const SnackBar(content: Text('JSON copied to clipboard')),
-              );
-            },
-          ),
-        ],
-      ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(context),
+              child: const Text('Close'),
+            ),
+            FilledButton.icon(
+              icon: const Icon(Icons.copy_rounded),
+              label: const Text('Copy JSON'),
+              onPressed: () {
+                Clipboard.setData(ClipboardData(text: jsonString));
+                Navigator.pop(context);
+                ScaffoldMessenger.of(context).showSnackBar(
+                  const SnackBar(content: Text('JSON copied to clipboard')),
+                );
+              },
+            ),
+          ],
+        );
+      },
     );
   }
 
@@ -308,7 +363,7 @@ class _ArtworkCreatorScreenState extends State<ArtworkCreatorScreen> {
         toPublish.add(RemoteArtwork(
           art: art,
           visible: !_publishAsDraft,
-          minAppVersion: art.isSplit ? _splitMinAppVersion : null,
+          minAppVersion: RemoteArtwork.requiredMinAppVersion(art),
         ));
       }
       await catalog.publishArtworks(flavorId, toPublish);
@@ -337,26 +392,131 @@ class _ArtworkCreatorScreenState extends State<ArtworkCreatorScreen> {
     }
   }
 
-  @override
-  Widget build(BuildContext context) {
-    final flavor = context.watch<AdminState>().flavor;
-    final preview = _preview;
-    final isMobile = MediaQuery.of(context).size.width < 768;
+  // ─── UI building blocks ────────────────────────────────────────────────
 
-    final controlsColumn = Column(
+  Widget _sectionCard(
+    BuildContext context, {
+    required IconData icon,
+    required String title,
+    required List<Widget> children,
+  }) {
+    final scheme = Theme.of(context).colorScheme;
+    return Card(
+      margin: EdgeInsets.zero,
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(16, 14, 16, 16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Icon(icon, size: 18, color: scheme.primary),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    title,
+                    style: Theme.of(context)
+                        .textTheme
+                        .titleSmall
+                        ?.copyWith(fontWeight: FontWeight.w700),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 12),
+            ...children,
+          ],
+        ),
+      ),
+    );
+  }
+
+  /// Labeled slider row with a value badge and an optional reset button that
+  /// appears only when the value differs from its default.
+  Widget _sliderRow(
+    BuildContext context, {
+    required String label,
+    required String value,
+    VoidCallback? onReset,
+    required Widget slider,
+  }) {
+    final scheme = Theme.of(context).colorScheme;
+    return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Row(
           children: [
-            OutlinedButton.icon(
+            Expanded(
+              child: Text(label, style: Theme.of(context).textTheme.bodyMedium),
+            ),
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 3),
+              decoration: BoxDecoration(
+                color: scheme.secondaryContainer,
+                borderRadius: BorderRadius.circular(999),
+              ),
+              child: Text(
+                value,
+                style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                      color: scheme.onSecondaryContainer,
+                      fontWeight: FontWeight.w700,
+                    ),
+              ),
+            ),
+            if (onReset != null)
+              IconButton(
+                onPressed: onReset,
+                icon: const Icon(Icons.replay_rounded, size: 18),
+                tooltip: 'Reset',
+                visualDensity: VisualDensity.compact,
+                constraints:
+                    const BoxConstraints(minWidth: 32, minHeight: 32),
+              ),
+          ],
+        ),
+        slider,
+      ],
+    );
+  }
+
+  Widget _statChip(BuildContext context, IconData icon, String text) {
+    final scheme = Theme.of(context).colorScheme;
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+      decoration: BoxDecoration(
+        color: scheme.surfaceContainerHighest,
+        borderRadius: BorderRadius.circular(999),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(icon, size: 14, color: scheme.primary),
+          const SizedBox(width: 5),
+          Text(text, style: Theme.of(context).textTheme.labelSmall),
+        ],
+      ),
+    );
+  }
+
+  Widget _imagesSection(BuildContext context) {
+    return _sectionCard(
+      context,
+      icon: Icons.photo_library_rounded,
+      title: _queue.isEmpty
+          ? 'Images'
+          : 'Images (${_queue.length} in batch)',
+      children: [
+        Wrap(
+          spacing: 8,
+          runSpacing: 8,
+          children: [
+            FilledButton.tonalIcon(
               onPressed: _pickImages,
               icon: const Icon(Icons.add_photo_alternate_rounded),
-              label: Text(_queue.isEmpty
-                  ? 'Choose images (PNG/JPG)'
-                  : 'Add more images'),
+              label: Text(
+                  _queue.isEmpty ? 'Choose images (PNG/JPG)' : 'Add more'),
             ),
-            if (_current != null) ...[
-              const SizedBox(width: 8),
+            if (_current != null)
               OutlinedButton.icon(
                 onPressed: _cropSelectedImage,
                 icon: Icon(
@@ -364,10 +524,9 @@ class _ArtworkCreatorScreenState extends State<ArtworkCreatorScreen> {
                   color: _current?.cropRect != null ? Colors.amber : null,
                 ),
                 label: Text(
-                  _current?.cropRect != null ? 'Cropped' : 'Crop Image',
+                  _current?.cropRect != null ? 'Cropped' : 'Crop image',
                 ),
               ),
-            ],
           ],
         ),
         if (_queue.isNotEmpty) ...[
@@ -379,11 +538,15 @@ class _ArtworkCreatorScreenState extends State<ArtworkCreatorScreen> {
               for (var i = 0; i < _queue.length; i++)
                 InputChip(
                   avatar: _queue[i].cropRect != null
-                      ? const Icon(Icons.crop_rounded, size: 16, color: Colors.amber)
+                      ? const Icon(Icons.crop_rounded,
+                          size: 16, color: Colors.amber)
                       : null,
-                  label: Text(
-                    _queue[i].name,
-                    overflow: TextOverflow.ellipsis,
+                  label: ConstrainedBox(
+                    constraints: const BoxConstraints(maxWidth: 160),
+                    child: Text(
+                      _queue[i].name,
+                      overflow: TextOverflow.ellipsis,
+                    ),
                   ),
                   selected: i == _selected,
                   onSelected: (_) {
@@ -406,31 +569,59 @@ class _ArtworkCreatorScreenState extends State<ArtworkCreatorScreen> {
                 ),
             ],
           ),
-          const SizedBox(height: 12),
+          const SizedBox(height: 14),
           TextField(
             controller: _nameEditor,
             decoration: const InputDecoration(
               labelText: 'Name (selected image)',
+              prefixIcon: Icon(Icons.badge_rounded),
               border: OutlineInputBorder(),
+              isDense: true,
             ),
             onChanged: (v) => _current?.name = v,
           ),
         ],
-        const SizedBox(height: 12),
-        TextField(
-          controller: _category,
-          decoration: const InputDecoration(
-            labelText: 'Category (whole batch)',
-            border: OutlineInputBorder(),
-          ),
+      ],
+    );
+  }
+
+  Widget _conversionSection(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    return _sectionCard(
+      context,
+      icon: Icons.tune_rounded,
+      title: 'Conversion settings',
+      children: [
+        Row(
+          children: [
+            Text('Aspect', style: Theme.of(context).textTheme.labelMedium),
+            const SizedBox(width: 12),
+            Expanded(
+              child: SegmentedButton<_ArtAspect>(
+                segments: [
+                  for (final a in _ArtAspect.values)
+                    ButtonSegment(value: a, label: Text(a.label)),
+                ],
+                selected: {_aspect},
+                onSelectionChanged: (s) {
+                  setState(() {
+                    _aspect = s.first;
+                    _fixSplitLayout();
+                  });
+                  _scheduleConvert();
+                },
+              ),
+            ),
+          ],
         ),
-        const SizedBox(height: 16),
+        const SizedBox(height: 8),
         SwitchListTile(
           contentPadding: EdgeInsets.zero,
           title: Text('Large artwork — split into '
-              '$_splitParts×$_splitParts ($_splitGridSize×$_splitGridSize)'),
+              '$_splitPartsX×$_splitPartsY '
+              '(${_splitDims.$1}×${_splitDims.$2})'),
           subtitle: Text('The app colors it one '
-              '${_splitGridSize ~/ _splitParts}×${_splitGridSize ~/ _splitParts} '
+              '${_splitDims.$1 ~/ _splitPartsX}×${_splitDims.$2 ~/ _splitPartsY} '
               'part at a time; requires app $_splitMinAppVersion+'),
           value: _splitLarge,
           onChanged: (v) {
@@ -438,142 +629,194 @@ class _ArtworkCreatorScreenState extends State<ArtworkCreatorScreen> {
             _scheduleConvert();
           },
         ),
-        if (_splitLarge) ...[
-          Padding(
-            padding: const EdgeInsets.only(bottom: 8),
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.center,
-              children: [
-                const Text('Split grid:'),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: Wrap(
-                    spacing: 6,
-                    runSpacing: 6,
-                    children: [
-                      for (final size in _splitGridSizes)
-                        ChoiceChip(
-                          label: Text('$size'),
-                          selected: _splitGridSize == size,
-                          onSelected: (_) {
-                            setState(() {
-                              _splitGridSize = size;
-                              final valid = _validSplitParts(size);
-                              if (!valid.contains(_splitParts)) {
-                                _splitParts = valid.last;
-                              }
-                            });
-                            _scheduleConvert();
-                          },
-                        ),
-                    ],
-                  ),
-                ),
-              ],
+        if (_splitLarge)
+          Container(
+            margin: const EdgeInsets.only(bottom: 12),
+            padding: const EdgeInsets.all(12),
+            decoration: BoxDecoration(
+              color: scheme.surfaceContainerHighest.withValues(alpha: 0.5),
+              borderRadius: BorderRadius.circular(10),
             ),
-          ),
-          Padding(
-            padding: const EdgeInsets.only(bottom: 8),
-            child: Row(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                const Text('Parts:'),
-                const SizedBox(width: 12),
-                SegmentedButton<int>(
-                  segments: [
-                    for (final p in _validSplitParts(_splitGridSize))
-                      ButtonSegment(
-                        value: p,
-                        label: Text('$p×$p (${_splitGridSize ~/ p}px)'),
+                Text('Split grid',
+                    style: Theme.of(context).textTheme.labelMedium),
+                const SizedBox(height: 6),
+                Wrap(
+                  spacing: 6,
+                  runSpacing: 6,
+                  children: [
+                    for (final size in _splitGridSizes)
+                      ChoiceChip(
+                        label: Text(
+                            '${_dimsFor(size).$1}×${_dimsFor(size).$2}'),
+                        selected: _splitGridSize == size,
+                        onSelected: (_) {
+                          setState(() {
+                            _splitGridSize = size;
+                            _fixSplitLayout();
+                          });
+                          _scheduleConvert();
+                        },
                       ),
                   ],
-                  selected: {_splitParts},
-                  onSelectionChanged: (s) {
-                    setState(() => _splitParts = s.first);
-                    _scheduleConvert();
-                  },
+                ),
+                const SizedBox(height: 10),
+                Text('Parts', style: Theme.of(context).textTheme.labelMedium),
+                const SizedBox(height: 6),
+                Wrap(
+                  spacing: 6,
+                  runSpacing: 6,
+                  children: [
+                    for (final (px, py)
+                        in _validSplitLayouts(_splitDims.$1, _splitDims.$2))
+                      ChoiceChip(
+                        label: Text('$px×$py · '
+                            '${_splitDims.$1 ~/ px}×${_splitDims.$2 ~/ py}px'),
+                        selected: _splitPartsX == px && _splitPartsY == py,
+                        onSelected: (_) {
+                          setState(() {
+                            _splitPartsX = px;
+                            _splitPartsY = py;
+                          });
+                          _scheduleConvert();
+                        },
+                      ),
+                  ],
                 ),
               ],
             ),
           ),
-        ],
-        Text(_splitLarge
-            ? 'Grid size: $_splitGridSize ($_splitParts×$_splitParts split)'
-            : 'Grid size (long edge): $_gridSize'),
-        Slider(
-          value: _gridSizes.indexOf(_gridSize).toDouble(),
-          min: 0,
-          max: (_gridSizes.length - 1).toDouble(),
-          divisions: _gridSizes.length - 1,
-          label: '$_gridSize',
-          onChanged: _splitLarge
+        _sliderRow(
+          context,
+          label: _splitLarge
+              ? 'Grid size ($_splitPartsX×$_splitPartsY split)'
+              : 'Grid size (long edge)',
+          value: '${_targetDims.$1}×${_targetDims.$2}',
+          slider: Slider(
+            value: _gridSizes.indexOf(_gridSize).toDouble(),
+            min: 0,
+            max: (_gridSizes.length - 1).toDouble(),
+            divisions: _gridSizes.length - 1,
+            label: '$_gridSize',
+            onChanged: _splitLarge
+                ? null
+                : (v) {
+                    setState(() => _gridSize = _gridSizes[v.round()]);
+                    _scheduleConvert();
+                  },
+          ),
+        ),
+        _sliderRow(
+          context,
+          label: 'Max colors',
+          value: '${_maxColors.round()}',
+          slider: Slider(
+            value: _maxColors,
+            min: 4,
+            max: 32,
+            divisions: 28,
+            label: '${_maxColors.round()}',
+            onChanged: (v) {
+              setState(() => _maxColors = v);
+              _scheduleConvert();
+            },
+          ),
+        ),
+        _sliderRow(
+          context,
+          label: 'Brightness',
+          value: '${(_brightness * 100).round()}%',
+          onReset: _brightness == 0
               ? null
-              : (v) {
-                  setState(() => _gridSize = _gridSizes[v.round()]);
+              : () {
+                  setState(() => _brightness = 0);
                   _scheduleConvert();
                 },
+          slider: Slider(
+            value: _brightness,
+            min: -0.5,
+            max: 0.5,
+            divisions: 20,
+            label: '${(_brightness * 100).round()}%',
+            onChanged: (v) {
+              setState(() => _brightness = v);
+              _scheduleConvert();
+            },
+          ),
         ),
-        Text('Max colors: ${_maxColors.round()}'),
-        Slider(
-          value: _maxColors,
-          min: 4,
-          max: 32,
-          divisions: 28,
-          label: '${_maxColors.round()}',
-          onChanged: (v) {
-            setState(() => _maxColors = v);
-            _scheduleConvert();
-          },
-        ),
-        Text('Brightness adjustment: ${(_brightness * 100).round()}%'),
-        Slider(
-          value: _brightness,
-          min: -0.5,
-          max: 0.5,
-          divisions: 20,
-          label: '${(_brightness * 100).round()}%',
-          onChanged: (v) {
-            setState(() => _brightness = v);
-            _scheduleConvert();
-          },
-        ),
-        Text('Contrast adjustment: ${(_contrast * 100).round()}%'),
-        Slider(
-          value: _contrast,
-          min: -0.5,
-          max: 0.5,
-          divisions: 20,
-          label: '${(_contrast * 100).round()}%',
-          onChanged: (v) {
-            setState(() => _contrast = v);
-            _scheduleConvert();
-          },
-        ),
-        Row(
-          children: [
-            const Text('Difficulty:'),
-            const SizedBox(width: 12),
-            SegmentedButton<int>(
-              segments: const [
-                ButtonSegment(value: 1, label: Text('1')),
-                ButtonSegment(value: 2, label: Text('2')),
-                ButtonSegment(value: 3, label: Text('3')),
-              ],
-              selected: {_difficulty},
-              onSelectionChanged: (s) =>
-                  setState(() => _difficulty = s.first),
-            ),
-          ],
+        _sliderRow(
+          context,
+          label: 'Contrast',
+          value: '${(_contrast * 100).round()}%',
+          onReset: _contrast == 0
+              ? null
+              : () {
+                  setState(() => _contrast = 0);
+                  _scheduleConvert();
+                },
+          slider: Slider(
+            value: _contrast,
+            min: -0.5,
+            max: 0.5,
+            divisions: 20,
+            label: '${(_contrast * 100).round()}%',
+            onChanged: (v) {
+              setState(() => _contrast = v);
+              _scheduleConvert();
+            },
+          ),
         ),
         SwitchListTile(
           contentPadding: EdgeInsets.zero,
           title: const Text('Remove white background'),
-          subtitle: const Text(
-              'Near-white pixels become empty cells (for JPGs)'),
+          subtitle:
+              const Text('Near-white pixels become empty cells (for JPGs)'),
           value: _removeWhiteBg,
           onChanged: (v) {
             setState(() => _removeWhiteBg = v);
             _scheduleConvert();
           },
+        ),
+      ],
+    );
+  }
+
+  Widget _publishSection(BuildContext context, {required bool showButtons}) {
+    final flavor = context.watch<AdminState>().flavor;
+    return _sectionCard(
+      context,
+      icon: Icons.rocket_launch_rounded,
+      title: 'Catalog details & publish',
+      children: [
+        TextField(
+          controller: _category,
+          decoration: const InputDecoration(
+            labelText: 'Category (whole batch)',
+            prefixIcon: Icon(Icons.folder_rounded),
+            border: OutlineInputBorder(),
+            isDense: true,
+          ),
+        ),
+        const SizedBox(height: 14),
+        Row(
+          children: [
+            const Text('Difficulty'),
+            const SizedBox(width: 12),
+            Expanded(
+              child: SegmentedButton<int>(
+                segments: const [
+                  ButtonSegment(value: 1, label: Text('Easy')),
+                  ButtonSegment(value: 2, label: Text('Medium')),
+                  ButtonSegment(value: 3, label: Text('Hard')),
+                ],
+                selected: {_difficulty},
+                onSelectionChanged: (s) =>
+                    setState(() => _difficulty = s.first),
+              ),
+            ),
+          ],
         ),
         SwitchListTile(
           contentPadding: EdgeInsets.zero,
@@ -584,203 +827,39 @@ class _ArtworkCreatorScreenState extends State<ArtworkCreatorScreen> {
         SwitchListTile(
           contentPadding: EdgeInsets.zero,
           title: const Text('Publish as draft'),
-          subtitle: const Text(
-              'Hidden from users until made visible in Artworks'),
+          subtitle:
+              const Text('Hidden from users until made visible in Artworks'),
           value: _publishAsDraft,
           onChanged: (v) => setState(() => _publishAsDraft = v),
         ),
-        const SizedBox(height: 8),
-        Wrap(
-          spacing: 8,
-          runSpacing: 8,
-          children: [
-            FilledButton.icon(
-              onPressed:
-                  (_queue.isEmpty || _converting || _publishing)
-                      ? null
-                      : _publishAll,
-              icon: const Icon(Icons.cloud_upload_rounded),
-              label: Text(_publishing
-                  ? 'Publishing…'
-                  : _queue.length > 1
-                      ? 'Publish ${_queue.length} to ${flavor.displayName}'
-                      : 'Publish to ${flavor.displayName}'),
-            ),
-            OutlinedButton.icon(
-              onPressed: _preview == null ? null : _exportJsonDialog,
-              icon: const Icon(Icons.code_rounded),
-              label: const Text('Export JSON'),
-            ),
-          ],
-        ),
-      ],
-    );
-
-    final previewColumn = Column(
-      children: [
-        if (_converting) const LinearProgressIndicator(),
-        const SizedBox(height: 8),
-        if (preview == null)
-          Container(
-            height: isMobile ? 240 : 360,
-            alignment: Alignment.center,
-            padding: const EdgeInsets.all(16),
-            decoration: BoxDecoration(
-              border: Border.all(color: Colors.grey.shade300),
-              borderRadius: BorderRadius.circular(12),
-            ),
-            child: _convertError == null
-                ? const Text('Preview appears here')
-                : Column(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    children: [
-                      Icon(Icons.broken_image_rounded,
-                          size: 40,
-                          color: Theme.of(context).colorScheme.error),
-                      const SizedBox(height: 8),
-                      Text(
-                        'Conversion failed',
-                        style: TextStyle(
-                          fontWeight: FontWeight.w600,
-                          color: Theme.of(context).colorScheme.error,
-                        ),
-                      ),
-                      const SizedBox(height: 4),
-                      Text(
-                        _convertError!,
-                        textAlign: TextAlign.center,
-                        style: Theme.of(context).textTheme.bodySmall,
-                      ),
-                    ],
-                  ),
-          )
-        else ...[
-          Tooltip(
-            message: 'Tap to view enlarged preview',
-            child: InkWell(
-              borderRadius: BorderRadius.circular(12),
-              onTap: () => ArtworkPreviewDialog.show(
-                context,
-                art: preview,
-                gemStyle: flavor.gemStyle,
-                subtitle: 'Live Conversion Preview',
-              ),
-              child: Stack(
-                children: [
-                  ArtPreview(
-                    art: preview,
-                    gemStyle: flavor.gemStyle,
-                    size: isMobile ? 260 : 360,
-                  ),
-                  if (preview.isSplit)
-                    Positioned.fill(
-                      child: IgnorePointer(
-                        child: CustomPaint(
-                          painter: _TileBoundaryPainter(
-                            partsX: preview.partsX,
-                            partsY: preview.partsY,
-                          ),
-                        ),
-                      ),
-                    ),
-                  Positioned(
-                    right: 8,
-                    bottom: 8,
-                    child: Container(
-                      padding: const EdgeInsets.all(6),
-                      decoration: const BoxDecoration(
-                        color: Colors.black54,
-                        shape: BoxShape.circle,
-                      ),
-                      child: const Icon(Icons.zoom_in_rounded,
-                          color: Colors.white, size: 20),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ),
-          const SizedBox(height: 12),
-          Text(
-            '${preview.gridWidth}x${preview.gridHeight} • '
-            '${preview.colorCount} colors • '
-            '${preview.fillableCells} fillable cells'
-            '${preview.isSplit ? ' • ${preview.partsX}×${preview.partsY} split' : ''}',
-            style: Theme.of(context).textTheme.bodySmall,
-          ),
-
-          const SizedBox(height: 12),
-          Text(
-            _mergeFrom == null
-                ? 'Palette — tap a color, then another, to merge them'
-                : 'Merging color $_mergeFrom — tap the target color '
-                  '(or tap it again to cancel)',
-            style: Theme.of(context).textTheme.bodySmall,
-          ),
+        if (showButtons) ...[
           const SizedBox(height: 8),
           Wrap(
-            spacing: 6,
-            runSpacing: 6,
+            spacing: 8,
+            runSpacing: 8,
             children: [
-              for (final number
-                  in preview.colorMap.keys.toList()..sort())
-                GestureDetector(
-                  onTap: () => _mergeColor(number),
-                  child: Container(
-                    width: 34,
-                    height: 34,
-                    alignment: Alignment.center,
-                    decoration: BoxDecoration(
-                      color: preview.colorMap[number],
-                      borderRadius: BorderRadius.circular(8),
-                      border: Border.all(
-                        width: _mergeFrom == number ? 3 : 1,
-                        color: _mergeFrom == number
-                            ? Colors.black
-                            : Colors.black26,
-                      ),
-                    ),
-                    child: Text(
-                      '$number',
-                      style: TextStyle(
-                        fontSize: 11,
-                        fontWeight: FontWeight.w700,
-                        color: (preview.colorMap[number]!
-                                    .computeLuminance() >
-                                0.5)
-                            ? Colors.black
-                            : Colors.white,
-                      ),
-                    ),
-                  ),
-                ),
-            ],
-          ),
-        ],
-      ],
-    );
-
-    return ListView(
-      padding: EdgeInsets.all(isMobile ? 16 : 24),
-      children: [
-        Text(
-          '${flavor.displayName} — artwork creator',
-          style: isMobile
-              ? Theme.of(context).textTheme.titleLarge
-              : Theme.of(context).textTheme.headlineSmall,
-        ),
-        const SizedBox(height: 16),
-        if (isMobile) ...[
-          previewColumn,
-          const SizedBox(height: 24),
-          controlsColumn,
-        ] else ...[
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Expanded(child: controlsColumn),
-              const SizedBox(width: 32),
-              Expanded(child: previewColumn),
+              FilledButton.icon(
+                onPressed: (_queue.isEmpty || _converting || _publishing)
+                    ? null
+                    : _publishAll,
+                icon: _publishing
+                    ? const SizedBox(
+                        width: 16,
+                        height: 16,
+                        child: CircularProgressIndicator(strokeWidth: 2),
+                      )
+                    : const Icon(Icons.cloud_upload_rounded),
+                label: Text(_publishing
+                    ? 'Publishing…'
+                    : _queue.length > 1
+                        ? 'Publish ${_queue.length} to ${flavor.displayName}'
+                        : 'Publish to ${flavor.displayName}'),
+              ),
+              OutlinedButton.icon(
+                onPressed: _preview == null ? null : _exportJsonDialog,
+                icon: const Icon(Icons.code_rounded),
+                label: const Text('Export JSON'),
+              ),
             ],
           ),
         ],
@@ -788,10 +867,422 @@ class _ArtworkCreatorScreenState extends State<ArtworkCreatorScreen> {
     );
   }
 
+  Widget _previewPlaceholder(BuildContext context, {required bool isMobile}) {
+    final scheme = Theme.of(context).colorScheme;
+    return Container(
+      height: isMobile ? 220 : 360,
+      width: double.infinity,
+      alignment: Alignment.center,
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: scheme.surfaceContainerHighest.withValues(alpha: 0.4),
+        border: Border.all(color: scheme.outlineVariant),
+        borderRadius: BorderRadius.circular(12),
+      ),
+      child: _convertError == null
+          ? Column(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                Icon(Icons.image_outlined,
+                    size: 44, color: scheme.outline),
+                const SizedBox(height: 10),
+                Text(
+                  _queue.isEmpty
+                      ? 'No images yet'
+                      : 'Preview appears here',
+                  style: Theme.of(context)
+                      .textTheme
+                      .titleSmall
+                      ?.copyWith(color: scheme.onSurfaceVariant),
+                ),
+                if (_queue.isEmpty) ...[
+                  const SizedBox(height: 4),
+                  Text(
+                    'Pick one or more PNG/JPG files to see the live '
+                    'pixel-art conversion',
+                    textAlign: TextAlign.center,
+                    style: Theme.of(context)
+                        .textTheme
+                        .bodySmall
+                        ?.copyWith(color: scheme.onSurfaceVariant),
+                  ),
+                  const SizedBox(height: 12),
+                  FilledButton.tonalIcon(
+                    onPressed: _pickImages,
+                    icon: const Icon(Icons.add_photo_alternate_rounded),
+                    label: const Text('Choose images'),
+                  ),
+                ],
+              ],
+            )
+          : Column(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                Icon(Icons.broken_image_rounded,
+                    size: 40, color: scheme.error),
+                const SizedBox(height: 8),
+                Text(
+                  'Conversion failed',
+                  style: TextStyle(
+                    fontWeight: FontWeight.w600,
+                    color: scheme.error,
+                  ),
+                ),
+                const SizedBox(height: 4),
+                Text(
+                  _convertError!,
+                  textAlign: TextAlign.center,
+                  style: Theme.of(context).textTheme.bodySmall,
+                ),
+              ],
+            ),
+    );
+  }
+
+  Widget _previewPanel(BuildContext context, {required bool isMobile}) {
+    final flavor = context.watch<AdminState>().flavor;
+    final preview = _preview;
+    final scheme = Theme.of(context).colorScheme;
+
+    return Card(
+      margin: EdgeInsets.zero,
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(16, 14, 16, 16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Icon(Icons.visibility_rounded,
+                    size: 18, color: scheme.primary),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    'Live preview',
+                    style: Theme.of(context)
+                        .textTheme
+                        .titleSmall
+                        ?.copyWith(fontWeight: FontWeight.w700),
+                  ),
+                ),
+                if (_converting)
+                  const SizedBox(
+                    width: 16,
+                    height: 16,
+                    child: CircularProgressIndicator(strokeWidth: 2),
+                  ),
+              ],
+            ),
+            const SizedBox(height: 12),
+            if (preview == null)
+              _previewPlaceholder(context, isMobile: isMobile)
+            else ...[
+              Center(
+                child: LayoutBuilder(
+                  builder: (context, constraints) {
+                    final size = math.min(
+                      constraints.maxWidth,
+                      isMobile ? 280.0 : 380.0,
+                    );
+                    return Tooltip(
+                      message: 'Tap to view enlarged preview',
+                      child: InkWell(
+                        borderRadius: BorderRadius.circular(12),
+                        onTap: () => ArtworkPreviewDialog.show(
+                          context,
+                          art: preview,
+                          gemStyle: flavor.gemStyle,
+                          subtitle: 'Live Conversion Preview',
+                        ),
+                        child: Stack(
+                          children: [
+                            AnimatedOpacity(
+                              opacity: _converting ? 0.55 : 1,
+                              duration: const Duration(milliseconds: 150),
+                              child: ArtPreview(
+                                art: preview,
+                                gemStyle: flavor.gemStyle,
+                                size: size,
+                                overlay: preview.isSplit
+                                    ? IgnorePointer(
+                                        child: CustomPaint(
+                                          painter: _TileBoundaryPainter(
+                                            partsX: preview.partsX,
+                                            partsY: preview.partsY,
+                                          ),
+                                        ),
+                                      )
+                                    : null,
+                              ),
+                            ),
+                            Positioned(
+                              right: 8,
+                              bottom: 8,
+                              child: Container(
+                                padding: const EdgeInsets.all(6),
+                                decoration: const BoxDecoration(
+                                  color: Colors.black54,
+                                  shape: BoxShape.circle,
+                                ),
+                                child: const Icon(Icons.zoom_in_rounded,
+                                    color: Colors.white, size: 20),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    );
+                  },
+                ),
+              ),
+              const SizedBox(height: 12),
+              Wrap(
+                spacing: 6,
+                runSpacing: 6,
+                alignment: WrapAlignment.center,
+                children: [
+                  _statChip(context, Icons.grid_on_rounded,
+                      '${preview.gridWidth}×${preview.gridHeight}'),
+                  _statChip(context, Icons.palette_rounded,
+                      '${preview.colorCount} colors'),
+                  _statChip(context, Icons.apps_rounded,
+                      '${preview.fillableCells} cells'),
+                  if (preview.isSplit)
+                    _statChip(context, Icons.grid_view_rounded,
+                        '${preview.partsX}×${preview.partsY} split'),
+                ],
+              ),
+              const SizedBox(height: 16),
+              AnimatedContainer(
+                duration: const Duration(milliseconds: 150),
+                width: double.infinity,
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                decoration: BoxDecoration(
+                  color: _mergeFrom == null
+                      ? scheme.surfaceContainerHighest.withValues(alpha: 0.5)
+                      : scheme.primaryContainer,
+                  borderRadius: BorderRadius.circular(10),
+                ),
+                child: Row(
+                  children: [
+                    Icon(
+                      _mergeFrom == null
+                          ? Icons.touch_app_rounded
+                          : Icons.merge_rounded,
+                      size: 16,
+                      color: _mergeFrom == null
+                          ? scheme.onSurfaceVariant
+                          : scheme.onPrimaryContainer,
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        _mergeFrom == null
+                            ? 'Palette — tap a color, then another, to '
+                                'merge them'
+                            : 'Merging color $_mergeFrom — tap the target '
+                                'color (or tap it again to cancel)',
+                        style: Theme.of(context)
+                            .textTheme
+                            .bodySmall
+                            ?.copyWith(
+                              color: _mergeFrom == null
+                                  ? scheme.onSurfaceVariant
+                                  : scheme.onPrimaryContainer,
+                            ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 10),
+              Wrap(
+                spacing: 6,
+                runSpacing: 6,
+                children: [
+                  for (final number in preview.colorMap.keys.toList()..sort())
+                    GestureDetector(
+                      onTap: () => _mergeColor(number),
+                      child: Container(
+                        // 40px keeps swatches comfortably tappable on touch
+                        // screens (Material minimum is 48 with the 6px gaps).
+                        width: 40,
+                        height: 40,
+                        alignment: Alignment.center,
+                        decoration: BoxDecoration(
+                          color: preview.colorMap[number],
+                          borderRadius: BorderRadius.circular(8),
+                          border: Border.all(
+                            width: _mergeFrom == number ? 3 : 1,
+                            color: _mergeFrom == number
+                                ? scheme.primary
+                                : scheme.outline.withValues(alpha: 0.4),
+                          ),
+                        ),
+                        child: Text(
+                          '$number',
+                          style: TextStyle(
+                            fontSize: 11,
+                            fontWeight: FontWeight.w700,
+                            color: (preview.colorMap[number]!
+                                        .computeLuminance() >
+                                    0.5)
+                                ? Colors.black
+                                : Colors.white,
+                          ),
+                        ),
+                      ),
+                    ),
+                ],
+              ),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+
+  /// Sticky bottom action bar on mobile so publish is always reachable
+  /// without scrolling back through the settings.
+  Widget _mobilePublishBar(BuildContext context) {
+    final flavor = context.watch<AdminState>().flavor;
+    final scheme = Theme.of(context).colorScheme;
+    return Material(
+      elevation: 8,
+      color: scheme.surface,
+      child: SafeArea(
+        top: false,
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(16, 10, 16, 10),
+          child: Row(
+            children: [
+              Expanded(
+                child: FilledButton.icon(
+                  onPressed: (_queue.isEmpty || _converting || _publishing)
+                      ? null
+                      : _publishAll,
+                  icon: _publishing
+                      ? const SizedBox(
+                          width: 16,
+                          height: 16,
+                          child: CircularProgressIndicator(strokeWidth: 2),
+                        )
+                      : const Icon(Icons.cloud_upload_rounded),
+                  label: Text(
+                    _publishing
+                        ? 'Publishing…'
+                        : _queue.length > 1
+                            ? 'Publish ${_queue.length} to '
+                                '${flavor.displayName}'
+                            : 'Publish to ${flavor.displayName}',
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ),
+              ),
+              const SizedBox(width: 8),
+              IconButton.outlined(
+                onPressed: _preview == null ? null : _exportJsonDialog,
+                icon: const Icon(Icons.code_rounded),
+                tooltip: 'Export JSON',
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final flavor = context.watch<AdminState>().flavor;
+    final isMobile = MediaQuery.of(context).size.width < 768;
+
+    final header = Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          'Artwork creator',
+          style: isMobile
+              ? Theme.of(context).textTheme.titleLarge
+              : Theme.of(context).textTheme.headlineSmall,
+        ),
+        const SizedBox(height: 2),
+        Text(
+          'Convert images to pixel art and publish to '
+          '${flavor.displayName}',
+          style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                color: Theme.of(context).colorScheme.onSurfaceVariant,
+              ),
+        ),
+      ],
+    );
+
+    if (isMobile) {
+      return Column(
+        children: [
+          Expanded(
+            child: ListView(
+              padding: const EdgeInsets.fromLTRB(16, 16, 16, 24),
+              children: [
+                header,
+                const SizedBox(height: 16),
+                _imagesSection(context),
+                const SizedBox(height: 12),
+                _previewPanel(context, isMobile: true),
+                const SizedBox(height: 12),
+                _conversionSection(context),
+                const SizedBox(height: 12),
+                _publishSection(context, showButtons: false),
+              ],
+            ),
+          ),
+          if (_queue.isNotEmpty) _mobilePublishBar(context),
+        ],
+      );
+    }
+
+    return ListView(
+      padding: const EdgeInsets.all(24),
+      children: [
+        header,
+        const SizedBox(height: 16),
+        Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Expanded(
+              child: Column(
+                children: [
+                  _imagesSection(context),
+                  const SizedBox(height: 16),
+                  _conversionSection(context),
+                  const SizedBox(height: 16),
+                  _publishSection(context, showButtons: true),
+                ],
+              ),
+            ),
+            const SizedBox(width: 24),
+            Expanded(child: _previewPanel(context, isMobile: false)),
+          ],
+        ),
+      ],
+    );
+  }
 }
 
 /// Dashed-free simple tile boundary lines drawn over the split-artwork
 /// preview so the admin sees how the app will cut it into parts.
+/// Aspect presets for converted artwork. The short edge is 3/4 of the long
+/// edge, which stays a whole number for every offered grid size.
+enum _ArtAspect {
+  square('Square'),
+  portrait('Portrait'),
+  landscape('Landscape');
+
+  const _ArtAspect(this.label);
+  final String label;
+}
+
 class _TileBoundaryPainter extends CustomPainter {
   final int partsX;
   final int partsY;

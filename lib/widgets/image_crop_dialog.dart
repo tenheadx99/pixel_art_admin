@@ -1,4 +1,3 @@
-import 'dart:math';
 import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
@@ -9,16 +8,23 @@ class ImageCropDialog extends StatefulWidget {
   final Uint8List imageBytes;
   final Rect? initialCrop;
 
+  /// Aspect chip pre-selected when no [initialCrop] exists ('1:1', '3:4' or
+  /// '4:3') — the creator passes its own aspect preset so the default crop
+  /// previews what the converter will keep.
+  final String initialAspect;
+
   const ImageCropDialog({
     super.key,
     required this.imageBytes,
     this.initialCrop,
+    this.initialAspect = '1:1',
   });
 
   static Future<Rect?> show(
     BuildContext context, {
     required Uint8List bytes,
     Rect? initialCrop,
+    String initialAspect = '1:1',
   }) {
     return showDialog<Rect?>(
       context: context,
@@ -26,6 +32,7 @@ class ImageCropDialog extends StatefulWidget {
       builder: (context) => ImageCropDialog(
         imageBytes: bytes,
         initialCrop: initialCrop,
+        initialAspect: initialAspect,
       ),
     );
   }
@@ -68,34 +75,39 @@ class _ImageCropDialogState extends State<ImageCropDialog> {
       setState(() {
         _imgW = image.width;
         _imgH = image.height;
-        if (widget.initialCrop == null) _applyDefaultSquare();
+        if (widget.initialCrop == null) {
+          _applyAspectRatio(widget.initialAspect);
+        }
       });
       image.dispose();
     });
   }
 
-  /// Largest centered square (in image pixels) — mirrors what the converter
-  /// would do to an uncropped image, so the default is a faithful preview.
-  void _applyDefaultSquare() {
-    final w = _imgW!, h = _imgH!;
-    final sidePx = min(w, h).toDouble();
-    _width = (sidePx / w).clamp(0.1, 1.0);
-    _height = (sidePx / h).clamp(0.1, 1.0);
-    _left = (1.0 - _width) / 2;
-    _top = (1.0 - _height) / 2;
-    _selectedAspect = '1:1';
-  }
+  /// Pixel width/height ratio for each fixed-aspect chip; 'Free' is absent.
+  static const Map<String, double> _ratioValues = {
+    '1:1': 1.0,
+    '3:4': 3 / 4,
+    '4:3': 4 / 3,
+  };
 
-  /// Shrinks the current selection to a square in IMAGE PIXELS (normalized
-  /// width/height are only equal for square sources), keeping its center.
-  void _makeSquare() {
+  /// Shrinks the current selection to [ar] (pixel width / pixel height),
+  /// keeping its center. Normalized fractions only match pixel ratios on a
+  /// square source, so all math goes through image pixels.
+  void _applyRatio(double ar) {
     final w = _imgW, h = _imgH;
     if (w == null || h == null) return;
-    final sidePx = min(_width * w, _height * h);
+    final selW = _width * w;
+    final selH = _height * h;
+    var newW = selW;
+    var newH = selW / ar;
+    if (newH > selH) {
+      newH = selH;
+      newW = selH * ar;
+    }
     final cx = _left + _width / 2;
     final cy = _top + _height / 2;
-    _width = (sidePx / w).clamp(0.1, 1.0);
-    _height = (sidePx / h).clamp(0.1, 1.0);
+    _width = (newW / w).clamp(0.1, 1.0);
+    _height = (newH / h).clamp(0.1, 1.0);
     _left = (cx - _width / 2).clamp(0.0, 1.0 - _width);
     _top = (cy - _height / 2).clamp(0.0, 1.0 - _height);
   }
@@ -103,18 +115,20 @@ class _ImageCropDialogState extends State<ImageCropDialog> {
   void _applyAspectRatio(String aspect) {
     setState(() {
       _selectedAspect = aspect;
-      if (aspect == '1:1') _makeSquare();
+      final ar = _ratioValues[aspect];
+      if (ar != null) _applyRatio(ar);
     });
   }
 
-  /// Slider updates: while 1:1 is active the other axis follows so the
-  /// selection stays square in pixels.
+  /// Slider updates: while a fixed aspect is active the other axis follows so
+  /// the selection keeps that pixel ratio.
   void _setCropWidth(double val) {
     setState(() {
       _width = val;
-      if (_selectedAspect == '1:1' && _imgW != null) {
-        _height = (_width * _imgW! / _imgH!).clamp(0.1, 1.0 - _top);
-        _width = (_height * _imgH! / _imgW!).clamp(0.1, 1.0 - _left);
+      final ar = _ratioValues[_selectedAspect];
+      if (ar != null && _imgW != null) {
+        _height = (_width * _imgW! / (ar * _imgH!)).clamp(0.1, 1.0 - _top);
+        _width = (_height * ar * _imgH! / _imgW!).clamp(0.1, 1.0 - _left);
       }
       _left = _left.clamp(0.0, 1.0 - _width);
       _top = _top.clamp(0.0, 1.0 - _height);
@@ -124,9 +138,10 @@ class _ImageCropDialogState extends State<ImageCropDialog> {
   void _setCropHeight(double val) {
     setState(() {
       _height = val;
-      if (_selectedAspect == '1:1' && _imgW != null) {
-        _width = (_height * _imgH! / _imgW!).clamp(0.1, 1.0 - _left);
-        _height = (_width * _imgW! / _imgH!).clamp(0.1, 1.0 - _top);
+      final ar = _ratioValues[_selectedAspect];
+      if (ar != null && _imgW != null) {
+        _width = (_height * ar * _imgH! / _imgW!).clamp(0.1, 1.0 - _left);
+        _height = (_width * _imgW! / (ar * _imgH!)).clamp(0.1, 1.0 - _top);
       }
       _left = _left.clamp(0.0, 1.0 - _width);
       _top = _top.clamp(0.0, 1.0 - _height);
@@ -181,7 +196,7 @@ class _ImageCropDialogState extends State<ImageCropDialog> {
               children: [
                 const Text('Aspect Ratio:',
                     style: TextStyle(fontWeight: FontWeight.w600)),
-                for (final ratio in ['Free', '1:1'])
+                for (final ratio in ['Free', '1:1', '3:4', '4:3'])
                   ChoiceChip(
                     label: Text(ratio),
                     selected: _selectedAspect == ratio,

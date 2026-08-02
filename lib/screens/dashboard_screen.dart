@@ -139,55 +139,83 @@ class _DashboardScreenState extends State<DashboardScreen> {
                 ),
               ],
             ),
-            const SizedBox(height: 8),
-            Text(
-              d.catalogVersion == null
-                  ? 'No flavor doc yet — run the seed scripts (see tool/README.md) '
-                    'to initialize this flavor.'
-                  : 'Catalog version ${d.catalogVersion} — the app refetches '
-                    'artwork when this number grows.',
-              style: Theme.of(context).textTheme.bodyMedium,
+            const SizedBox(height: 12),
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+              decoration: BoxDecoration(
+                color: d.catalogVersion == null
+                    ? Theme.of(context).colorScheme.errorContainer
+                    : Theme.of(context)
+                        .colorScheme
+                        .surfaceContainerHighest
+                        .withValues(alpha: 0.5),
+                borderRadius: BorderRadius.circular(10),
+              ),
+              child: Row(
+                children: [
+                  Icon(
+                    d.catalogVersion == null
+                        ? Icons.warning_amber_rounded
+                        : Icons.sync_rounded,
+                    size: 18,
+                    color: d.catalogVersion == null
+                        ? Theme.of(context).colorScheme.onErrorContainer
+                        : Theme.of(context).colorScheme.primary,
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Text(
+                      d.catalogVersion == null
+                          ? 'No flavor doc yet — run the seed scripts (see '
+                              'tool/README.md) to initialize this flavor.'
+                          : 'Catalog version ${d.catalogVersion} — the app '
+                              'refetches artwork when this number grows.',
+                      style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                            color: d.catalogVersion == null
+                                ? Theme.of(context)
+                                    .colorScheme
+                                    .onErrorContainer
+                                : Theme.of(context)
+                                    .colorScheme
+                                    .onSurfaceVariant,
+                          ),
+                    ),
+                  ),
+                ],
+              ),
             ),
-            const SizedBox(height: 24),
+            const SizedBox(height: 20),
             LayoutBuilder(
               builder: (context, constraints) {
-                final cardWidth = constraints.maxWidth < 450
-                    ? (constraints.maxWidth - 12) / 2
+                // Compact 2-up horizontal tiles on narrow screens; roomy
+                // fixed-width vertical cards on desktop.
+                final compact = constraints.maxWidth < 560;
+                final cardWidth = compact
+                    ? (constraints.maxWidth - 10) / 2
                     : 200.0;
+                final stats = [
+                  (Icons.photo_library_rounded, '${d.totalCount}', 'Total'),
+                  (Icons.inventory_2_rounded, '${d.bundledCount}', 'Bundled'),
+                  (Icons.cloud_done_rounded, '${d.remoteCount}', 'Remote'),
+                  (Icons.visibility_off_rounded, '${d.hiddenCount}', 'Hidden'),
+                  (
+                    Icons.workspace_premium_rounded,
+                    '${d.premiumCount}',
+                    'Premium'
+                  ),
+                ];
                 return Wrap(
-                  spacing: 12,
-                  runSpacing: 12,
+                  spacing: 10,
+                  runSpacing: 10,
                   children: [
-                    _StatCard(
-                      label: 'Total Artworks',
-                      value: '${d.totalCount}',
-                      icon: Icons.photo_library_rounded,
-                      width: cardWidth,
-                    ),
-                    _StatCard(
-                      label: 'Bundled artworks',
-                      value: '${d.bundledCount}',
-                      icon: Icons.inventory_2_rounded,
-                      width: cardWidth,
-                    ),
-                    _StatCard(
-                      label: 'Remote artworks',
-                      value: '${d.remoteCount}',
-                      icon: Icons.cloud_done_rounded,
-                      width: cardWidth,
-                    ),
-                    _StatCard(
-                      label: 'Hidden',
-                      value: '${d.hiddenCount}',
-                      icon: Icons.visibility_off_rounded,
-                      width: cardWidth,
-                    ),
-                    _StatCard(
-                      label: 'Premium',
-                      value: '${d.premiumCount}',
-                      icon: Icons.workspace_premium_rounded,
-                      width: cardWidth,
-                    ),
+                    for (final (icon, value, label) in stats)
+                      _StatCard(
+                        label: label,
+                        value: value,
+                        icon: icon,
+                        width: cardWidth,
+                        compact: compact,
+                      ),
                   ],
                 );
               },
@@ -199,6 +227,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
               const Text('No catalog categories found.')
             else
               Card(
+                margin: EdgeInsets.zero,
                 child: Padding(
                   padding: const EdgeInsets.all(16),
                   child: Column(
@@ -240,19 +269,28 @@ class _DashboardScreenState extends State<DashboardScreen> {
               ),
             const SizedBox(height: 32),
             Text('Config docs', style: Theme.of(context).textTheme.titleMedium),
-            const SizedBox(height: 8),
-            for (final entry in d.configUpdated.entries)
-              ListTile(
-                contentPadding: EdgeInsets.symmetric(
-                    horizontal: isMobile ? 0 : 16, vertical: 0),
-                leading: const Icon(Icons.settings_rounded),
-                title: Text('config/${entry.key}'),
-                subtitle: Text(
-                  entry.value == null
-                      ? 'Never written — app uses Remote Config / built-in defaults'
-                      : 'Last updated ${_relativeTime(entry.value!)}',
-                ),
+            const SizedBox(height: 12),
+            Card(
+              margin: EdgeInsets.zero,
+              child: Column(
+                children: [
+                  for (final (i, entry) in d.configUpdated.entries.indexed) ...[
+                    if (i > 0) const Divider(height: 1, indent: 56),
+                    ListTile(
+                      dense: isMobile,
+                      leading: const Icon(Icons.settings_rounded),
+                      title: Text('config/${entry.key}'),
+                      subtitle: Text(
+                        entry.value == null
+                            ? 'Never written — app uses Remote Config / '
+                                'built-in defaults'
+                            : 'Last updated ${_relativeTime(entry.value!)}',
+                      ),
+                    ),
+                  ],
+                ],
               ),
+            ),
           ],
           ),
         );
@@ -302,44 +340,84 @@ class _StatCard extends StatelessWidget {
   final IconData icon;
   final double width;
 
+  /// Horizontal icon-beside-number layout for phones, where the tall
+  /// icon-above-number card wastes vertical space.
+  final bool compact;
+
   const _StatCard({
     required this.label,
     required this.value,
     required this.icon,
     this.width = 200,
+    this.compact = false,
   });
 
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
+    final iconBadge = Container(
+      padding: const EdgeInsets.all(8),
+      decoration: BoxDecoration(
+        color: scheme.primaryContainer,
+        borderRadius: BorderRadius.circular(10),
+      ),
+      child: Icon(icon, size: 20, color: scheme.onPrimaryContainer),
+    );
+
     return Card(
+      // The theme's default 4px margin breaks 2-per-row width math on
+      // phones — Wrap's spacing already provides the gaps.
+      margin: EdgeInsets.zero,
       child: Container(
         width: width,
-        padding: const EdgeInsets.all(16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Container(
-              padding: const EdgeInsets.all(8),
-              decoration: BoxDecoration(
-                color: scheme.primaryContainer,
-                borderRadius: BorderRadius.circular(10),
+        padding: EdgeInsets.all(compact ? 12 : 16),
+        child: compact
+            ? Row(
+                children: [
+                  iconBadge,
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          value,
+                          style: Theme.of(context)
+                              .textTheme
+                              .titleLarge
+                              ?.copyWith(fontWeight: FontWeight.w700),
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                        Text(
+                          label,
+                          style: Theme.of(context)
+                              .textTheme
+                              .bodySmall
+                              ?.copyWith(color: scheme.onSurfaceVariant),
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              )
+            : Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  iconBadge,
+                  const SizedBox(height: 8),
+                  Text(
+                    value,
+                    style: Theme.of(context).textTheme.headlineMedium,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                  Text(
+                    label,
+                    style: Theme.of(context).textTheme.bodySmall,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ],
               ),
-              child: Icon(icon, size: 20, color: scheme.onPrimaryContainer),
-            ),
-            const SizedBox(height: 8),
-            Text(
-              value,
-              style: Theme.of(context).textTheme.headlineMedium,
-              overflow: TextOverflow.ellipsis,
-            ),
-            Text(
-              label,
-              style: Theme.of(context).textTheme.bodySmall,
-              overflow: TextOverflow.ellipsis,
-            ),
-          ],
-        ),
       ),
     );
   }
