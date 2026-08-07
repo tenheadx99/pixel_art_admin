@@ -32,6 +32,7 @@ FLAVOR_ASSET_DIRS = {
     "anime": "assets/pixel_art_anime",
     "pixelcalm": "assets/pixel_art_pixelcalm",
     "diamond": "assets/pixel_art_diamond",
+    "bible": "assets/pixel_art_bible",
 }
 
 ROOT_COLLECTION = "pixel_art"

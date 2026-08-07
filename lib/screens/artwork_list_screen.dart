@@ -1025,6 +1025,18 @@ class _ArtworkListScreenState extends State<ArtworkListScreen> {
                   icon: const Icon(Icons.more_vert_rounded),
                   itemBuilder: (context) => [
                     PopupMenuItem(
+                      onTap: () => _openEditor(entry, gemStyle),
+                      child: Row(
+                        children: [
+                          const Icon(Icons.edit_rounded),
+                          const SizedBox(width: 8),
+                          Text(entry.isBundled
+                              ? 'Edit Palette (as copy)'
+                              : 'Edit Palette'),
+                        ],
+                      ),
+                    ),
+                    PopupMenuItem(
                       onTap: () => _toggleHidden(entry),
                       child: Row(
                         children: [

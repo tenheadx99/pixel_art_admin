@@ -51,6 +51,12 @@ const List<Flavor> kFlavors = [
     gemStyle: true,
     brandColor: Color(0xFF12C2E9),
   ),
+  Flavor(
+    id: 'bible',
+    displayName: 'Bible Pixels',
+    androidAppId: 'com.tenhead.biblepixels',
+    brandColor: Color(0xFF1A3FA8),
+  ),
 ];
 
 Flavor flavorById(String id) => kFlavors.firstWhere((f) => f.id == id);
