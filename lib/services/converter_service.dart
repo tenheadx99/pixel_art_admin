@@ -33,6 +33,7 @@ class ConverterService {
     String category = 'General',
     int difficulty = 1,
     bool isPremium = false,
+    int? diamondCost,
     bool removeWhiteBackground = false,
     int partsX = 1,
     int partsY = 1,
@@ -113,6 +114,7 @@ class ConverterService {
       category: category,
       difficulty: difficulty,
       isPremium: isPremium,
+      diamondCost: diamondCost,
       partsX: partsX,
       partsY: partsY,
     );

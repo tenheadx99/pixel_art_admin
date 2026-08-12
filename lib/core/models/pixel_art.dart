@@ -15,6 +15,12 @@ class PixelArt {
   final String category;
   final int difficulty;
   final bool isPremium;
+  final int? diamondCost;
+
+  /// Effective unlock cost in diamonds (per-artwork admin value, defaulting to 100).
+  int get unlockDiamondCost => (diamondCost != null && diamondCost! > 0)
+      ? diamondCost!
+      : 100;
 
   /// Optional availability window for admin-published seasonal/limited art
   /// (bundled artworks always have null = always available).
@@ -37,6 +43,7 @@ class PixelArt {
     this.category = 'General',
     this.difficulty = 1,
     this.isPremium = false,
+    this.diamondCost,
     this.availableFrom,
     this.availableUntil,
     this.partsX = 1,
@@ -80,6 +87,7 @@ class PixelArt {
     String? category,
     int? difficulty,
     bool? isPremium,
+    int? diamondCost,
     int? partsX,
     int? partsY,
   }) {
@@ -94,6 +102,7 @@ class PixelArt {
       category: category ?? this.category,
       difficulty: difficulty ?? this.difficulty,
       isPremium: isPremium ?? this.isPremium,
+      diamondCost: diamondCost ?? this.diamondCost,
       availableFrom: availableFrom,
       availableUntil: availableUntil,
       partsX: partsX ?? this.partsX,
@@ -119,6 +128,7 @@ class PixelArt {
       category: category,
       difficulty: difficulty,
       isPremium: isPremium,
+      diamondCost: diamondCost,
       availableFrom: availableFrom,
       availableUntil: availableUntil,
       partsX: partsX,
@@ -137,6 +147,7 @@ class PixelArt {
       'category': category,
       'difficulty': difficulty,
       'isPremium': isPremium,
+      if (diamondCost != null && diamondCost! > 0) 'diamondCost': diamondCost,
       if (availableFrom != null)
         'availableFrom': availableFrom!.toIso8601String(),
       if (availableUntil != null)
@@ -167,6 +178,7 @@ class PixelArt {
       category: json['category'] as String? ?? 'General',
       difficulty: (json['difficulty'] as num?)?.toInt() ?? 1,
       isPremium: json['isPremium'] as bool? ?? false,
+      diamondCost: (json['diamondCost'] as num?)?.toInt(),
       availableFrom: DateTime.tryParse(json['availableFrom'] as String? ?? ''),
       availableUntil: DateTime.tryParse(json['availableUntil'] as String? ?? ''),
       partsX: (json['partsX'] as num?)?.toInt() ?? 1,

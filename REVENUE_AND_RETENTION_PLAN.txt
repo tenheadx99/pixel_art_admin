@@ -1,0 +1,561 @@
+================================================================================
+GROW AD REVENUE AND RETENTION IN pixel_art_app
+Plan generated 2026-08-08
+Scope: /home/rameshx99/pixel_art_app (consumer app). Admin panel touched only
+in Phase 4 for the collections schema.
+================================================================================
+
+
+--------------------------------------------------------------------------------
+CONTEXT
+--------------------------------------------------------------------------------
+
+The question was: what feature to add, how to improve performance/UI/UX, and how
+to maximize ad revenue. Scoping the answer required reading both repos, and that
+surfaced one finding that reorders everything else:
+
+  *** THE APP CURRENTLY SERVES ZERO ADS. IN EVERY FLAVOR, IN EVERY BUILD. ***
+
+lib/config/flavor.dart:88 declares `this.adsEnabled = false` as the CONSTRUCTOR
+DEFAULT. Only `original` (:108) and `diamond` (:169) mention the field at all --
+both set it to false. `devotional`, `anime`, `pixelcalm` and `bible` never set
+it, so they silently inherit false. Then lib/main.dart:61 does
+`AppConfig.disableAds = !flavor.adsEnabled`, and ad_service.dart:45
+short-circuits `_adsEnabled => !AppConfig.disableAds && AppConfig.showAds`.
+AdService.initialize() returns at :56 before MobileAds.instance.initialize() is
+ever called.
+
+Worse, the four "watch an ad" fallback branches ship to production and GRANT THE
+REWARD FOR FREE:
+  - number_toolbar.dart:27-46
+  - coloring_screen.dart:752-755
+  - coloring_screen.dart:1275-1278
+  - coloring_screen.dart:1774-1782
+All take their `[Simulated Ad]` path whenever ads are off. The economy is
+currently a pure faucet with no ad revenue on the other side.
+
+So this is not a plan to INCREASE ad revenue. It is a plan to start earning it,
+then grow it. Everything in Phase 0 is recovering revenue the product was
+already engineered for -- the ad stack itself (ad_service.dart, 373 LOC) is
+genuinely well built: UMP consent before SDK init, ad TTL handling, retry
+backoff, first-session suppression, reward granted only from
+onUserEarnedReward. It just never runs.
+
+Retention work follows in the same plan because sessions are the multiplier on
+every ad surface. But the retention work is also ordered by a bug, not a
+wishlist -- see Phase 2.
+
+
+--------------------------------------------------------------------------------
+PHASE 0 -- TURN THE LIGHTS ON  (~2 days)
+--------------------------------------------------------------------------------
+
+Nothing below Phase 0 earns a cent until this ships.
+
+0.1 MAKE adsEnabled A REMOTE DECISION, NOT A COMPILE-TIME KILL
+
+  - lib/config/flavor.dart:88 -- flip the default to `adsEnabled = true`; delete
+    the explicit `false` at :108 (Pixely) and :169 (Gem Art). Rename the field to
+    `adsAllowed` to convey that it is a CAPABILITY CEILING, not a switch.
+  - Leave PixelCalm's `fullScreenAdsEnabled: false` / `bannerAdsEnabled: false`
+    at :145-146 exactly as-is -- that encodes a real store-listing promise
+    ("no ad interruptions", documented at :142-144).
+  - ad_service.dart:45 -- precedence becomes
+    `AppConfig.adsAllowedByFlavor && AppConfig.showAds`, so RemoteConfigService's
+    showAds (already wired to <flavor>_show_ads with a realtime listener at
+    remote_config_service.dart:26-31) is the live control. Ads become
+    killable/enableable per flavor from the console in ~5 minutes, no release.
+  - Add RC-backed format ceilings using the existing _getBool pattern
+    (remote_config_service.dart:82-88): banner_enabled, interstitial_enabled,
+    app_open_enabled, rewarded_enabled.
+
+  RECOMMENDATION ON PIXELY AND GEM ART: TURN ADS ON, RAMPED.
+  Reasoning:
+    * The "off" state is thrash, not positioning. Commit d7e3caf turned both on;
+      fb69e27 turned both back off one day later, bundled inside an unrelated
+      in-app-update commit. That is a panic switch.
+    * Both are the ONLY two flavors with real registered AdMob app ids
+      (~3438969555, ~1283967516). The setup cost was already paid.
+    * The paywall's headline benefit is literally "Remove all ads"
+      (home_screen.dart:773-777). With ads off you are selling the removal of
+      something that doesn't exist -- so ads-off SUPPRESSES IAP CONVERSION TOO.
+      It is strictly worse on both revenue lines.
+    * Unlike PixelCalm, neither has any store-listing commitment in the code.
+    * Pixely being the flagship argues FOR ads: it is the only flavor with enough
+      DAU to make pacing A/Bs and mediation floors statistically meaningful.
+
+  Ship it as a Remote Config percentile ramp (10% -> 50% -> 100%), watching
+  D1/D7 and coloring_session_end against a holdout. If retention drops >2pp,
+  dial back PACING (Phase 3), not the format.
+
+0.2 DELETE THE FREE-REWARD BRANCHES
+
+  Replace each `if (AppConfig.disableAds || !AppConfig.showAds) { grant(); }`
+  with an assert/kDebugMode-gated path. Fold all four call sites into one helper
+  so it can't regress:
+
+      // ad_service.dart
+      Future<void> showRewardedOrSimulate({
+        required String placement,
+        required VoidCallback onRewarded,
+        VoidCallback? onUnavailable,
+      });
+
+  Files: number_toolbar.dart:27-46, coloring_screen.dart:752-755, :1275-1278,
+  :1774-1782.
+
+0.3 FIX THE BIBLE/PIXELY FIREBASE COLLISION -- DO THIS BEFORE ANY MEASUREMENT
+
+  lib/firebase_options.dart:63-68 gives `bible` the IDENTICAL appId as
+  `original` (1:433057017992:android:f9a922b4c41a0a2255af3d, matching :26), with
+  a TODO. Bible's analytics, Remote Config targeting and ARPDAU are merged into
+  Pixely's. Any A/B test is contaminated before it starts. Register
+  com.tenhead.biblepixels in om108-5c015 and replace the id.
+
+0.4 PER-FLAVOR ADMOB APP IDS
+
+  android/app/build.gradle.kts:106-144 -- four flavors (devotional, anime,
+  pixelcalm, bible) fall back to Pixely's AdMob app id with TODOs. The
+  manifestPlaceholders["admobAppId"] plumbing already works; this is console
+  work plus four string edits, no code change.
+
+  Also confirm in the AdMob console whether per-flavor ad UNITS exist. The RC
+  defaults at remote_config_service.dart:36-39 are Pixely's units for all six --
+  if the console has no per-flavor units, all flavors pool into one set and
+  per-flavor eCPM is unmeasurable.
+
+0.5 iOS -- VERIFY BEFORE SCHEDULING
+
+  ios/Runner/Info.plist:70 holds Google's TEST AdMob app id
+  (ca-app-pub-3940256099942544~1458002511), there is one SKAdNetworkItem instead
+  of ~100, and there is no NSUserTrackingUsageDescription (no ATT prompt -> no
+  IDFA -> iOS eCPM typically 2-4x below the consented rate).
+
+  BUT lib/firebase_options.dart:12-17 throws UnsupportedError on non-Android,
+  fastlane/Fastfile is Android-only, and the flavor .xcconfig files are not
+  referenced by any build configuration. iOS has likely never shipped. Confirm
+  this first -- if iOS isn't live, the ROI here is zero and it should be
+  deferred entirely.
+
+
+--------------------------------------------------------------------------------
+PHASE 1 -- MAKE REVENUE ATTRIBUTABLE  (~1 day)
+--------------------------------------------------------------------------------
+
+Do this before adding surfaces, or Phase 3 is undecidable.
+
+1.1 PAID-EVENT REVENUE -- THE KEYSTONE
+
+  google_mobile_ads 4.0.0 already ships OnPaidEventCallback
+  (ad_listeners.dart:37) and ad.onPaidEvent on every format. Add to
+  analytics_service.dart following the existing logAdImpression shape (:110-128):
+
+      Future<void> logAdRevenue({
+        required String adFormat, required String placement,
+        required double valueMicros, required String currencyCode,
+        required String precision, String? adSourceName,
+      });
+
+  It MUST emit the canonical Firebase `ad_impression` event with the reserved
+  params ad_platform: 'admob', ad_source, ad_unit_name, ad_format, currency,
+  value: valueMicros / 1e6. Only reserved names flow into Firebase LTV/ARPU
+  reporting and Google Ads attribution -- a custom event name gets a counter and
+  nothing else. Keep ad_impression_custom alongside for placement slicing.
+
+  Wire at ad_service.dart:143 (interstitial), :226 (rewarded), :312 (app-open),
+  and ad_banner.dart:52. Capture
+  ad.responseInfo?.loadedAdapterResponseInfo?.adSourceName at each -- one line,
+  and it's what makes mediation comparison possible later.
+
+  ARPDAU then falls out for free, sliced by the `flavor` user property already
+  set at analytics_service.dart:32 -- PROVIDED 0.3 SHIPS FIRST.
+
+1.2 ADD THE MISSING DENOMINATOR
+
+  ad_reward_earned and ad_impression_custom exist, but nothing logs a request or
+  a failure. Ad-load failures are currently INVISIBLE in production -- you cannot
+  distinguish "no demand" from "wrong unit id" from "SDK never initialised",
+  which is exactly the class of bug Phase 0 fixes.
+
+  Add logAdRequested, logAdFailedToLoad (in the onAdFailedToLoad handlers at
+  ad_service.dart:150, :235, :318 and ad_banner.dart:56-65, which today only
+  developer.log), and logAdUnavailable at showRewardedAd's onUnavailable (:271)
+  -- a user who asked for an ad and got nothing is the most expensive event in
+  the system.
+
+1.3 FIX THE REMOTE CONFIG ZERO-VALUE BUG BEFORE RUNNING ANY EXPERIMENT
+
+  remote_config_service.dart:99-107 -- _getInt treats `v > 0` as "set". Any
+  experiment arm whose treatment is 0 (zero cooldown, zero ads) silently falls
+  back to the default and CORRUPTS THE RESULT. Use -1 as the unset sentinel, or
+  check getAll().containsKey for presence as _getBool correctly does at :84.
+
+  Also: AppConfig.disableFullScreenAds / disableBannerAds are set once at
+  main.dart:63-64 and never refreshed by the realtime listener, so they go stale
+  mid-experiment. Route them through getters.
+
+
+--------------------------------------------------------------------------------
+PHASE 2 -- FIX THE DAILY LOOP, THEN ARM IT  (~1 week)
+--------------------------------------------------------------------------------
+
+THIS IS THE FEATURE TO BUILD FIRST, ahead of any new ad surface, because the
+daily streak is the only mechanic in the app that creates a RETURN OBLIGATION --
+and it is currently unreliable in three independent ways.
+
+2.1 THE BUG
+
+  GalleryProvider.dailyArtFor (lib/providers/gallery_provider.dart:164-175)
+  indexes catalog[dayNumber % catalog.length]. updateCatalog() (:139) replaces
+  _catalog when the Firestore fetch lands, changing both length and order
+  (mergeCatalog re-sorts by sortOrder). markCompleted credits the streak only
+  when id == dailyArt?.id (:296).
+
+  => AN ADMIN PUBLISHING ONE ARTWORK MID-DAY SILENTLY CHANGES WHICH PIECE IS
+     "TODAY'S DAILY" AND CAN BREAK EVERY USER'S STREAK.
+
+  *******The daily can also land on a premium artwork (dead loop for that day --
+  _openColoring shows _showLockedDialog at home_screen.dart:548-554) or on a
+  split artwork, where markCompleted only fires after every tile is done -- so a
+  192x192 daily needs 36 tiles for one streak day.
+
+2.2 THE FIX
+
+  Create lib/data/services/daily_pixel_service.dart (~140 LOC), mirroring
+  remote_catalog_service.dart's cache-first pattern. Resolution order:
+
+    1. Firestore pixel_art/{flavor}/daily_schedule/{yyyy-MM-dd} -> {artId}
+       THE ADMIN PANEL ALREADY WRITES THIS (daily_schedule_screen.dart,
+       catalog_service.dart:275-303) and the app reads it nowhere.
+       One doc read per day.
+    2. Deterministic fallback: filter to !isPremium && !isSplit, sort by a.id
+       (stable across publishes, unlike sortOrder), index by
+       dayNumber % pool.length.
+    3. PIN IT. Write daily_art_id_<yyyy-MM-dd> to prefs and always prefer the
+       pinned value. This alone kills the mid-day-swap streak break.
+
+  Widen streak credit in _registerDailyCompletion: credit the streak when the
+  pinned daily is completed OR when the day's first non-daily artwork is
+  completed (the daily still pays the bonus). A streak that only advances on one
+  specific piece punishes the engaged user who coloured three other things.
+
+  Files: new daily_pixel_service.dart; gallery_provider.dart:164-201; main.dart
+  DI (construct alongside remoteCatalogService); home_screen.dart:990-1100
+  (_DailyPixelBanner); new test/daily_pixel_test.dart modelled on
+  test/remote_catalog_merge_test.dart.
+
+  Migration risk: users mid-streak see a different piece on upgrade day. Pin on
+  first launch after upgrade rather than recomputing.
+
+2.3 STREAK INSURANCE -- BEST EFFORT-TO-RETENTION RATIO IN THE PLAN (~2-3 days)
+
+  _loadStreak (gallery_provider.dart:180-189) silently zeroes a 40-day streak the
+  moment a day is missed, with no recovery. That is precisely when a
+  highly-engaged user churns.
+
+    - FREEZE: 150 diamonds, auto-consumed on a missed day (Duolingo model --
+      automatic, never a decision made under stress). Max 2 held,
+      streak_freezes pref.
+    - REPAIR: within 48h, restore for 300 diamonds OR ONE REWARDED AD -- this is
+      the ad-revenue play, and preloadRewardedAd() is already warmed at bootstrap.
+    - Plus subscribers get one free freeze/month -- a concrete benefit to add to
+      paywall_screen.dart.
+
+  Record streak_broken_at_ms + streak_broken_value so _DailyPixelBanner can offer
+  repair. Reuse reward_popup.dart for the celebration. ~120 LOC.
+
+2.4 RECENCY-ORDER "CONTINUE WHERE YOU LEFT OFF" (~0.5 day)
+
+  inProgressArts (gallery_provider.dart:255-258) filters 0 < pct < 100 in CATALOG
+  ORDER, so a piece abandoned two months ago outranks one from ten minutes ago.
+  Persist pixelart_progress_<id>_ts in saveProgress
+  (coloring_provider.dart:276-280, one extra setInt) and sort descending, cap at
+  10. The returning user's first tap should be one tap. _ContinueRow already
+  exists at home_screen.dart:115-123 -- this is ordering work, not construction.
+
+
+--------------------------------------------------------------------------------
+PHASE 3 -- NEW AD SURFACES AND PACING  (~1.5 weeks)
+--------------------------------------------------------------------------------
+
+Ranked by revenue / (risk x UX cost). NONE of these require a google_mobile_ads
+upgrade -- 4.0.0 already ships NativeAd, NativeTemplateStyle,
+RewardedInterstitialAd, OnPaidEventCallback and AdRequest.extras.
+
+3.1 PROMOTE THE ARTWORK-UNLOCK REWARDED (~1 day) -- HIGHEST REVENUE PER HOUR
+
+  home_screen.dart:849-853 -- a "Try with Ad" TextButton already exists, calling
+  _tryPremiumWithAd (:598-617). It is a tertiary text button buried under two
+  full-width buttons, at the highest-intent rewarded moment in the app. Promote
+  it to a full-width secondary action, and add a "Watch 3 ads to unlock forever"
+  ladder beside the 200-diamond path (:786-800), keyed under a
+  collection_claimed_-style pref prefix.
+
+  Guardrail: on onUnavailable, grant the session unlock anyway the first time. A
+  dead "Try with Ad" button costs more trust than one impression is worth.
+
+3.2 BANNERS ON THE TWO AD-FREE SCREENS (~2 hours)  ****
+
+  gallery_screen.dart and part_selection_screen.dart are full-screen destinations
+  with zero ads. Drop `const AdBanner()` into bottomNavigationBar gated on
+  !settings.isProUser, exactly as home_screen.dart:174-176 does. ad_banner.dart:80
+  already reserves zero height until loaded, so there is no layout-shift risk.
+
+3.3 COLLAPSIBLE BOTTOM BANNER (~30 min) ****
+
+  ad_banner.dart:48-51 -- add
+  `request: const AdRequest(extras: {'collapsible': 'bottom'})`, behind an RC
+  bool so it's A/B-able. Typically 15-30% banner eCPM lift for one line.
+
+3.4 PACING CORRECTIONS (~1 day) -- DO BEFORE ADDING FULL-SCREEN VOLUME  ****
+
+  ad_service.dart:166-188:
+    - ADD A PER-SESSION AND PER-DAY IMPRESSION CAP. There is a cooldown but no
+      ceiling -- a long session can currently serve 20+ interstitials. Add
+      interstitial_max_per_session (4) and interstitial_max_per_day (12), using
+      the _todayStamp pattern from app_settings_provider.dart:284-287. This is
+      the single most important addition here.
+    - Move the hardcoded 60s post-rewarded suppression (:183-185) to RC -- it is
+      the one pacing rule that currently needs a release to change.
+    - interstitialMinSessionSeconds is 120 (:174): a user who colours for 110s
+      and quits never sees anything. Change to
+      `sessionLength >= min || progressPct >= 25` -- progressPct is already
+      computed for logSessionEnd.
+
+3.5 REWARDED INTERSTITIAL AT "NEXT ARTWORK" (~1.5 days) ****
+
+  coloring_screen.dart:822-879 -- _openNextArt currently forces
+  _maybeShowExitInterstitial(). Swap to RewardedInterstitialAd offering
+  "+20 diamonds for watching": same inventory pool, opt-out screen, materially
+  higher eCPM, and it converts a tax into a gift. Reuse
+  canShowSessionInterstitial verbatim.
+
+3.6 APP-OPEN ON COLD START (~4-6 hours, MEDIUM RISK)
+
+  showAppOpenAdIfAvailable is only called from didChangeAppLifecycleState
+  (main.dart:152-159) -- cold starts, the highest-volume moment in the app, serve
+  nothing. Preload during the 2s splash and show at the splash->home transition.
+  Split the cooldown: app_open_cold_cooldown_s (3600) vs the existing 14400 for
+  resume. Keep the isFirstSession suppression. Never show if the launch came
+  from a notification tap.
+
+  This is the format most associated with policy complaints -- the splash-gated
+  variant is the safe one.
+
+3.7 NATIVE ADS IN THE HOME GRID (~2-3 days) -- LARGEST IMPRESSION VOLUME  ****
+
+  home_screen.dart:144-167 -- change childCount: catalog.length to an
+  index-mapped delegate yielding a native ad card at every Nth slot. The grid is
+  crossAxisCount: 2 (:147-150), so a full-row ad at index 6 then every 12 reads
+  as content. Use NativeTemplateStyle(templateType: TemplateType.medium) -- no
+  NativeAdFactory platform registration needed -- styled from
+  FlavorConfig.current.primary.
+
+  Guardrails: cap at 3 live NativeAd instances (each is a platform view), dispose
+  on scroll-out, never above the fold or adjacent to _ContinueRow.
+
+3.8 DIAMOND-PACK IAP (~1 day) -- THE MISSING SINK
+
+  app_constants.dart:56-64 has pro, hints_5, wands_10, plus_monthly, plus_yearly
+  -- and NO DIAMOND PACKS. The diamond economy has no cash sink, so every
+  rewarded diamond printed devalues the currency. Add
+  pixel_art_diamonds_500/_1200/_3000 consumables, handled in the existing
+  listenToIAP switch (app_settings_provider.dart:396-417).
+
+  Once this ships, raising rewarded_diamonds_daily_cap from 5 to 8-10 is a
+  console-only change and is economically safe.
+
+3.9 EXPLICITLY NOT RECOMMENDED
+
+  - REWARDED ON THE PAYWALL. Cannibalises a $10-30 LTV subscription for a ~$0.02
+    impression. The one defensible variant is a consolation offer on the CLOSE
+    action (paywall_screen.dart:103-107), after the user has already declined.
+  - google_mobile_ads UPGRADE, FOR NOW. Nothing above needs it. Do it when you
+    want mediation (adapters increasingly require GMA Android >=23 / iOS >=11) or
+    the one-shot UMP helper. Exactly one compile break: ad_service.dart:310's
+    `orientation: AppOpenAd.orientationPortrait` was removed in 5.0.0 -- delete
+    the line.
+  - MEDIATION. Right call eventually (Meta Audience Network, Unity, AppLovin --
+    +15-40% on rewarded), but only after 30 days of real post-Phase-0 traffic
+    tells you how much inventory you actually have.
+
+
+--------------------------------------------------------------------------------
+PHASE 4 -- COLLECTIONS  (~1 week app + 3 days admin)
+--------------------------------------------------------------------------------
+
+The highest-value NEW content structure, and the only one on this list that adds
+a genuinely new retention loop.
+
+Today the only grouping is a free-text `category` on PixelArt (pixel_art.dart:11),
+rendered as a filter (home_screen.dart:1217). A filter is not a goal. Collections
+convert "what should I colour?" into "3 left in Autumn Nights" -- goal-gradient
+plus set-completion closure, which turns a browsing session into a multi-day plan.
+
+New admin collection:
+
+    pixel_art/{flavor}/collections/{collectionId}
+      title, subtitle, coverArtId, artIds: [string], sortOrder, visible
+      minAppVersion: string?          # honoured exactly as mergeCatalog does today
+      availableFrom / availableUntil  # same window semantics as artworks
+      kind: "album" | "event" | "weekly"
+      reward: { diamonds, badgeId? }
+
+THE PAYOFF: ONE SCHEMA, THREE RETENTION LOOPS, ALL SCHEDULABLE FROM THE ADMIN
+PANEL WITH NO APP RELEASE. kind: "weekly" with a Mon-Sun window is a
+weekly-return anchor; kind: "event" is a seasonal drop. minAppVersion + visible +
+the availability window must be honoured exactly as
+remote_catalog_service.dart:144-176 already does -- that gating is the mechanism
+that lets old builds ignore content they can't render.
+
+App side: extend RemoteCatalogService rather than adding a service -- add
+`collections` as a third parallel get() in the existing Future.wait (:100-104),
+so an unchanged catalogVersion costs zero extra reads. New
+lib/data/models/art_collection.dart, lib/ui/screens/collection_screen.dart (model
+on part_selection_screen.dart, the closest existing "grid of sub-items with
+progress" screen), collection_card.dart, and a _CollectionsRow sliver between
+_ContinueRow and _CategoryFilter.
+
+Admin side: lib/core/schema/art_collection.dart,
+lib/screens/collections_screen.dart, add collectionsCol to firestore_paths.dart,
+bump catalogVersion on collection mutations in catalog_service.dart, nav entry in
+shell_screen.dart. No firestore.rules change -- match /{sub}/{doc} covers it.
+
+
+--------------------------------------------------------------------------------
+DEFERRED, WITH REASONS
+--------------------------------------------------------------------------------
+
+PUSH NOTIFICATIONS (firebase_messaging)
+  Genuinely high-value -- the only server-initiated path back into the app, and
+  the admin panel already documents the pixelart_{flavorId} topic. But it depends
+  on 0.3 (bible/Pixely id collision breaks per-flavor targeting) and it carries a
+  one-shot risk: THE NOTIFICATION PERMISSION PROMPT CURRENTLY FIRES AT COLD START
+  (main.dart:293 -> syncDailyReminders -> requestPermissions() at
+  app_settings_provider.dart:237-246), before the user has coloured a single cell.
+  On Android 13+ a denial is effectively permanent and also kills future FCM
+  delivery. Move the prompt to the first completion celebration with an in-app
+  pre-prompt (expect opt-in ~50-60% -> ~75-85%), and ship it with the FCM
+  plumbing in one release. ~4-5 days, Android only.
+
+CLOUD SAVE + ANONYMOUS AUTH
+  The instinct is that this is the top retention feature. It isn't -- it moves
+  D30 for the reinstall cohort only and does nothing for D1/D7. It is the right
+  Phase 5 foundation (it also fixes the client-side entitlement hole at
+  app_constants.dart:66-71, which needs a Cloud Function and Play RTDN), but it
+  is 8-12 days and it is BLOCKED ON A SECURITY FIX:
+
+    !! firestore.rules:44-49 ends with a catch-all granting read/write on every
+       collection to any authenticated user, excluding only pixel_art*. Today no
+       app user is authenticated, so it only affects the admin. THE MOMENT THE APP
+       CALLS signInAnonymously(), EVERY INSTALL GAINS FULL READ/WRITE OVER EVERY
+       OTHER COLLECTION IN om108-5c015 -- a project shared with
+       com.krishanvachan.app, mycolorbook and resumebuilder. Replace the catch-all
+       with an explicit per-collection allowlist BEFORE enabling anonymous auth.
+
+  If cloud save does get built: sync the LEDGER ONLY (wallet, XP, streak,
+  completed ids, entitlement), never the grid strings -- a 192x192 in-progress
+  grid is ~74KB and a dozen would breach the 1MiB document limit, at 700ms
+  autosave cadence. Keep SharedPreferences as the read path and make cloud sync a
+  shadow writer; that one decision is what keeps it from becoming a rewrite of
+  all three providers. Cost is negligible (~$13/mo at 100k MAU at 1 read + 2
+  writes/user/day).
+
+LEADERBOARDS, FRIENDS/SOCIAL, SEASON PASS
+  Colouring is solitary and low-stress -- PixelCalm's entire positioning is
+  "Relax. Color. Breathe." Competitive ranking is off-brand for at least three of
+  six flavors, needs auth + server + anti-cheat + moderation, and in a game with
+  no skill ceiling the top of the board is whoever grinds most. The existing
+  PNG/GIF share already captures the social value at zero marginal cost; spend a
+  day making the post-completion share sheet more prominent instead.
+
+PERFORMANCE WORK
+  I found no meaningful jank risk in the app to fix. pixel_grid.dart (1,371 LOC)
+  is unusually well optimised: layered CustomPaint + RepaintBoundary, animations
+  driven via ValueListenable without setState, TextPainter cache keyed by LOD
+  step, a drawRawPoints-per-color zoomed-out fast path, a preloaded fragment
+  shader for the gem flavor, isolate-based progress serialization and GIF
+  encoding. The one real structural smell is coloring_screen.dart at 2,309 LOC
+  holding the shop sheet, completion sheet, replay controller, minimap and four ad
+  placements in one State class -- worth splitting when Phase 3 adds a fifth
+  placement to it, but not worth a dedicated workstream.
+
+  (The genuine performance problems are in the ADMIN PANEL -- unbounded
+  whole-collection .get()s, megabyte-scale refetch after every mutation, image
+  work on the UI isolate -- which is out of the scope chosen here.)
+
+
+--------------------------------------------------------------------------------
+SEQUENCING
+--------------------------------------------------------------------------------
+
+  STAGE  WORK                                                    EFFORT    RISK
+  -----  ------------------------------------------------------  --------  --------
+  0      Remote adsEnabled / kill free rewards / bible Firebase   ~2 d      Low
+         id / per-flavor AdMob ids
+  1      Paid events / request+failure logging / RC zero fix      ~1 d      Low
+  2      Daily-loop hardening / streak insurance / continue-row   ~1 wk     Low
+  3      Unlock rewarded / gallery banners / collapsible /        ~1.5 wk   Low-Med
+         pacing caps / rewarded interstitial / cold-start
+         app-open / native grid / diamond packs
+  4      Collections + weekly/event kinds                         ~1.5 wk   Low
+  5      Push (after 0.3) / cloud save (after rules fix)          ~3 wk     Med-High
+
+Stage 0 alone recovers the large majority of near-term revenue.
+DO NOT reorder 1 before 0, or 3 before 1.
+
+
+--------------------------------------------------------------------------------
+VERIFICATION
+--------------------------------------------------------------------------------
+
+PHASE 0 is the only stage where "it works" is non-obvious, so verify directly:
+
+  1. flutter run --dart-define=FLAVOR=devotional with google_mobile_ads TEST unit
+     ids injected via RC. Confirm in logs that MobileAds.instance.initialize() is
+     actually reached (add a temporary developer.log at ad_service.dart:60) --
+     this has never fired in production.
+  2. Confirm the UMP form appears in a debug build (ConsentDebugSettings at
+     :71-77 forces EEA geography -- you must add your device's UMP id to
+     testIdentifiers, currently const []).
+  3. Complete an artwork and confirm the "watch ad to double" path now shows a
+     real ad and no [Simulated Ad] snackbar.
+  4. In the Firebase console, confirm ad_impression events arrive with non-null
+     value and currency (DebugView), and that `flavor` slices correctly for bible
+     vs original after 0.3.
+  5. Flip <flavor>_show_ads to false in RC and confirm ads stop within the
+     realtime-listener window without a rebuild -- this is the kill switch that
+     makes the ramp safe.
+
+PHASE 2: flutter test test/daily_pixel_test.dart (new, pure functions, no
+Firebase -- mirror test/remote_catalog_merge_test.dart). Cover: admin
+daily_schedule override wins; pinned date survives a catalog replace with
+different length and order; premium and split artworks are excluded from the
+fallback pool; streak credits on a non-daily completion; a freeze is consumed
+exactly once on a missed day.
+
+PHASE 3: verify the per-session interstitial cap by forcing
+interstitial_max_per_session: 1 in RC and completing three sessions. Verify
+native-ad disposal by scrolling the home grid repeatedly and watching for
+platform-view leaks in DevTools memory.
+
+EXISTING SUITE: flutter test in pixel_art_app (8 files, ~1,109 LOC) must stay
+green throughout -- test/coloring_provider_test.dart in particular if
+achievements are ever extracted.
+
+
+--------------------------------------------------------------------------------
+OPEN QUESTIONS TO RESOLVE BEFORE STARTING
+--------------------------------------------------------------------------------
+
+  1. Was ads-off on Pixely/Gem Art a reaction to an AdMob policy warning or a
+     Play Families designation? Nothing in the repo, commit messages or
+     fastlane/metadata suggests a strike, and the recommendation in 0.1 assumes
+     not. A live policy issue overrides it entirely.
+  2. Has iOS ever shipped? Determines whether 0.5 is worth any time at all.
+  3. Does the AdMob console have per-flavor ad units, or are all six flavors
+     pooling into Pixely's?
+  4. Which other apps rely on the firestore.rules catch-all, and what do they
+     read? Needed before anonymous auth is safe.
+
+================================================================================

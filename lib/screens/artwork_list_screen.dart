@@ -77,23 +77,33 @@ class _ArtworkListScreenState extends State<ArtworkListScreen> {
     });
   }
 
+  bool _globalPremiumEnabled = true;
+
   Future<void> _load() async {
     try {
       final catalog = context.read<CatalogService>();
-      final (entries, stats) = await (
+      final (entries, stats, globalPremium) = await (
         catalog.loadCatalog(_flavorId),
         catalog.loadStats(_flavorId),
+        catalog.loadPremiumArtworksEnabled(_flavorId),
       ).wait;
       if (mounted) {
         setState(() {
           _entries = entries;
           _stats = stats;
+          _globalPremiumEnabled = globalPremium;
           _selectedArtIds.clear();
         });
       }
     } catch (e) {
       if (mounted) setState(() => _error = '$e');
     }
+  }
+
+  Future<void> _toggleGlobalPremium(bool enabled) async {
+    final catalog = context.read<CatalogService>();
+    await _run(() => catalog.setPremiumArtworksEnabled(_flavorId, enabled));
+    setState(() => _globalPremiumEnabled = enabled);
   }
 
   Future<void> _bulkHide(bool hide) async {
@@ -309,6 +319,7 @@ class _ArtworkListScreenState extends State<ArtworkListScreen> {
             artId: entry.art.id,
             hidden: o?.hidden,
             isPremium: o?.isPremium,
+            diamondCost: o?.diamondCost,
             category: result == entry.art.category ? null : result,
             sortOrder: o?.sortOrder,
           ),
@@ -316,6 +327,64 @@ class _ArtworkListScreenState extends State<ArtworkListScreen> {
       }
       return catalog.updateRemote(_flavorId, entry.art.id, {
         'category': result,
+      });
+    });
+  }
+
+  Future<void> _editDiamondCost(CatalogEntry entry) async {
+    final catalog = context.read<CatalogService>();
+    final controller = TextEditingController(
+      text: '${entry.art.diamondCost ?? 100}',
+    );
+    final result = await showDialog<int>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: Text('Diamond Cost — ${entry.art.name}'),
+        content: TextField(
+          controller: controller,
+          keyboardType: TextInputType.number,
+          autofocus: true,
+          decoration: const InputDecoration(
+            labelText: 'Unlock Cost (diamonds)',
+            helperText: 'Default: 100 diamonds',
+            border: OutlineInputBorder(),
+            prefixIcon: Icon(Icons.diamond_rounded, color: Colors.amber),
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () {
+              final val = int.tryParse(controller.text.trim());
+              Navigator.pop(context, val ?? 100);
+            },
+            child: const Text('Save'),
+          ),
+        ],
+      ),
+    );
+    if (result == null) return;
+
+    await _run(() {
+      if (entry.isBundled) {
+        final o = entry.override;
+        return catalog.saveOverride(
+          _flavorId,
+          ArtworkOverride(
+            artId: entry.art.id,
+            hidden: o?.hidden,
+            isPremium: o?.isPremium,
+            diamondCost: result,
+            category: o?.category,
+            sortOrder: o?.sortOrder,
+          ),
+        );
+      }
+      return catalog.updateRemote(_flavorId, entry.art.id, {
+        'diamondCost': result,
       });
     });
   }
@@ -614,6 +683,25 @@ class _ArtworkListScreenState extends State<ArtworkListScreen> {
                       runSpacing: 8,
                       crossAxisAlignment: WrapCrossAlignment.center,
                       children: [
+                        FilterChip(
+                          avatar: Icon(
+                            Icons.workspace_premium_rounded,
+                            size: 16,
+                            color: _globalPremiumEnabled ? Colors.amber : Colors.grey,
+                          ),
+                          label: Text(
+                            _globalPremiumEnabled
+                                ? 'Global Premium: ON'
+                                : 'Global Premium: OFF',
+                            style: TextStyle(
+                              fontSize: 12,
+                              color: _globalPremiumEnabled ? Colors.amber.shade800 : null,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                          selected: _globalPremiumEnabled,
+                          onSelected: (val) => _toggleGlobalPremium(val),
+                        ),
                         OutlinedButton.icon(
                           onPressed: () => setState(() => _batchMode = !_batchMode),
                           icon: Icon(
@@ -918,6 +1006,11 @@ class _ArtworkListScreenState extends State<ArtworkListScreen> {
         onPressed: () => _togglePremium(entry),
       ),
       IconButton(
+        tooltip: 'Edit diamond cost (${art.unlockDiamondCost} 💎)',
+        icon: const Icon(Icons.diamond_rounded, color: Colors.amber),
+        onPressed: () => _editDiamondCost(entry),
+      ),
+      IconButton(
         tooltip: 'Edit category',
         icon: const Icon(Icons.category_rounded),
         onPressed: () => _editCategory(entry),
@@ -1058,6 +1151,16 @@ class _ArtworkListScreenState extends State<ArtworkListScreen> {
                           ),
                           const SizedBox(width: 8),
                           Text(entry.isPremium ? 'Make Free' : 'Make Premium'),
+                        ],
+                      ),
+                    ),
+                    PopupMenuItem(
+                      onTap: () => _editDiamondCost(entry),
+                      child: Row(
+                        children: [
+                          const Icon(Icons.diamond_rounded, color: Colors.amber),
+                          const SizedBox(width: 8),
+                          Text('Edit Diamond Cost (${art.unlockDiamondCost} 💎)'),
                         ],
                       ),
                     ),

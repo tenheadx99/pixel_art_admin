@@ -317,4 +317,24 @@ class CatalogService {
       SetOptions(merge: true),
     );
   }
+
+  /// Global toggle for enforcing premium artwork locks across the app.
+  Future<void> setPremiumArtworksEnabled(String flavorId, bool enabled) {
+    final batch = _db.batch();
+    batch.set(
+      _db.doc(FirestorePaths.flavorDoc(flavorId)),
+      {
+        'premiumArtworksEnabled': enabled,
+        FlavorDocFields.catalogVersion: FieldValue.increment(1),
+        FlavorDocFields.updatedAt: FieldValue.serverTimestamp(),
+      },
+      SetOptions(merge: true),
+    );
+    return batch.commit();
+  }
+
+  Future<bool> loadPremiumArtworksEnabled(String flavorId) async {
+    final snap = await _db.doc(FirestorePaths.flavorDoc(flavorId)).get();
+    return (snap.data()?['premiumArtworksEnabled'] as bool?) ?? true;
+  }
 }

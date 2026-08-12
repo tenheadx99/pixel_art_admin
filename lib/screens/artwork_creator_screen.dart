@@ -137,11 +137,14 @@ class _ArtworkCreatorScreenState extends State<ArtworkCreatorScreen> {
   bool _publishAsDraft = false;
   bool _removeWhiteBg = false;
 
+  final _diamondCost = TextEditingController(text: '100');
+
   @override
   void dispose() {
     _debounce?.cancel();
     _category.dispose();
     _nameEditor.dispose();
+    _diamondCost.dispose();
     super.dispose();
   }
 
@@ -254,6 +257,7 @@ class _ArtworkCreatorScreenState extends State<ArtworkCreatorScreen> {
       category: _category.text.trim().isEmpty ? 'General' : _category.text.trim(),
       difficulty: _difficulty,
       isPremium: _isPremium,
+      diamondCost: _isPremium ? (int.tryParse(_diamondCost.text) ?? 100) : null,
       removeWhiteBackground: _removeWhiteBg,
     );
   }
@@ -824,6 +828,21 @@ class _ArtworkCreatorScreenState extends State<ArtworkCreatorScreen> {
           value: _isPremium,
           onChanged: (v) => setState(() => _isPremium = v),
         ),
+        if (_isPremium)
+          Padding(
+            padding: const EdgeInsets.only(top: 4, bottom: 8),
+            child: TextField(
+              controller: _diamondCost,
+              keyboardType: TextInputType.number,
+              decoration: const InputDecoration(
+                labelText: 'Diamond unlock cost (default 100)',
+                prefixIcon: Icon(Icons.diamond_rounded),
+                border: OutlineInputBorder(),
+                isDense: true,
+              ),
+              onChanged: (_) => _scheduleConvert(),
+            ),
+          ),
         SwitchListTile(
           contentPadding: EdgeInsets.zero,
           title: const Text('Publish as draft'),

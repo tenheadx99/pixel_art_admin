@@ -5,6 +5,7 @@ class ArtworkOverride {
   final String artId;
   final bool? hidden;
   final bool? isPremium;
+  final int? diamondCost;
   final String? category;
   final int? sortOrder;
 
@@ -12,6 +13,7 @@ class ArtworkOverride {
     required this.artId,
     this.hidden,
     this.isPremium,
+    this.diamondCost,
     this.category,
     this.sortOrder,
   });
@@ -19,6 +21,7 @@ class ArtworkOverride {
   bool get isEmpty =>
       hidden == null &&
       isPremium == null &&
+      diamondCost == null &&
       category == null &&
       sortOrder == null;
 
@@ -28,6 +31,7 @@ class ArtworkOverride {
       artId: artId,
       hidden: map['hidden'] as bool?,
       isPremium: map['isPremium'] as bool?,
+      diamondCost: (map['diamondCost'] as num?)?.toInt(),
       category: (cat == null || cat.isEmpty) ? null : cat,
       sortOrder: (map['sortOrder'] as num?)?.toInt(),
     );
@@ -37,6 +41,7 @@ class ArtworkOverride {
     return {
       if (hidden != null) 'hidden': hidden,
       if (isPremium != null) 'isPremium': isPremium,
+      if (diamondCost != null) 'diamondCost': diamondCost,
       if (category != null) 'category': category,
       if (sortOrder != null) 'sortOrder': sortOrder,
     };
