@@ -33,22 +33,28 @@ class ArtPreviewPainter extends CustomPainter {
   static const int _gemHighlightCoreAlpha = 160;
   static const int _gemHighlightHaloAlpha = 90;
 
-  // Draw commands recorded once per painter instance and replayed on later
-  // frames. Replay stays vector-crisp under zoom (unlike a cached raster) but
-  // skips re-walking the grid — up to gridW*gridH*4 draw ops for gem style —
-  // on every pan/zoom frame inside InteractiveViewer.
-  Picture? _recorded;
-  Size? _recordedSize;
+  // Static picture cache across painter instances: prevents re-walking grid
+  // cells and re-creating Float32List batches on every scroll/rebuild frame.
+  static final Map<String, Picture> _globalPictureCache = {};
+  static const int _maxCacheEntries = 600;
+
+  static void clearCache() => _globalPictureCache.clear();
 
   @override
   void paint(Canvas canvas, Size size) {
-    if (_recorded == null || _recordedSize != size) {
+    final key =
+        '${art.id}_${art.hashCode}_${size.width.toInt()}x${size.height.toInt()}_${dimmed}_$gemStyle';
+    var picture = _globalPictureCache[key];
+    if (picture == null) {
       final recorder = PictureRecorder();
       paintContent(Canvas(recorder), size);
-      _recorded = recorder.endRecording();
-      _recordedSize = size;
+      picture = recorder.endRecording();
+      if (_globalPictureCache.length >= _maxCacheEntries) {
+        _globalPictureCache.remove(_globalPictureCache.keys.first);
+      }
+      _globalPictureCache[key] = picture;
     }
-    canvas.drawPicture(_recorded!);
+    canvas.drawPicture(picture);
   }
 
   /// Subclasses override this (not [paint]) so they inherit the recording

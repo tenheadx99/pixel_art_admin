@@ -13,11 +13,19 @@ class RemoteArtwork {
   /// schema features they can't handle (e.g. split artworks).
   final String? minAppVersion;
 
+  /// Bundled art id this doc replaces (null = none). The app copies the
+  /// user's saved progress from that id onto this artwork once, so a
+  /// hide-and-republish edit of a bundled piece doesn't lose anyone's work.
+  /// Old app builds ignore the field; new builds fall back to parsing
+  /// `rmt_<oldId>_<millis>` ids for docs published before it existed.
+  final String? replaces;
+
   const RemoteArtwork({
     required this.art,
     this.visible = true,
     this.sortOrder = 0,
     this.minAppVersion,
+    this.replaces,
   });
 
   factory RemoteArtwork.fromMap(Map<String, dynamic> map) {
@@ -26,6 +34,7 @@ class RemoteArtwork {
       visible: map['visible'] as bool? ?? true,
       sortOrder: (map['sortOrder'] as num?)?.toInt() ?? 0,
       minAppVersion: map['minAppVersion'] as String?,
+      replaces: map['replaces'] as String?,
     );
   }
 
@@ -35,6 +44,7 @@ class RemoteArtwork {
       'visible': visible,
       'sortOrder': sortOrder,
       if (minAppVersion != null) 'minAppVersion': minAppVersion,
+      if (replaces != null) 'replaces': replaces,
     };
   }
 

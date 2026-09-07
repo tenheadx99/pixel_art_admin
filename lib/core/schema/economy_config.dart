@@ -1,3 +1,51 @@
+class DiamondPackConfig {
+  final String productId;
+  final int amount;
+  final String title;
+  final String badge;
+  final String bonusText;
+  final bool isFeatured;
+  final int bonusBombs;
+  final int bonusWands;
+
+  const DiamondPackConfig({
+    required this.productId,
+    required this.amount,
+    required this.title,
+    this.badge = '',
+    this.bonusText = '',
+    this.isFeatured = false,
+    this.bonusBombs = 0,
+    this.bonusWands = 0,
+  });
+
+  factory DiamondPackConfig.fromMap(Map<String, dynamic> map) {
+    return DiamondPackConfig(
+      productId: map['productId'] as String? ?? '',
+      amount: (map['amount'] as num?)?.toInt() ?? 0,
+      title: map['title'] as String? ?? '',
+      badge: map['badge'] as String? ?? '',
+      bonusText: map['bonusText'] as String? ?? '',
+      isFeatured: map['isFeatured'] as bool? ?? false,
+      bonusBombs: (map['bonusBombs'] as num?)?.toInt() ?? 0,
+      bonusWands: (map['bonusWands'] as num?)?.toInt() ?? 0,
+    );
+  }
+
+  Map<String, dynamic> toMap() {
+    return {
+      'productId': productId,
+      'amount': amount,
+      'title': title,
+      'badge': badge,
+      'bonusText': bonusText,
+      'isFeatured': isFeatured,
+      'bonusBombs': bonusBombs,
+      'bonusWands': bonusWands,
+    };
+  }
+}
+
 /// Per-flavor economy tuning stored at `pixel_art/{flavor}/config/economy`.
 ///
 /// Every field is non-null: [EconomyConfig.defaults] mirrors the app's
@@ -35,6 +83,12 @@ class EconomyConfig {
   final int milestone65Diamonds;
   final int milestone100Diamonds;
 
+  // Shop availability toggle
+  final bool isShopEnabled;
+
+  // Dynamic Diamond IAP Packs.
+  final List<DiamondPackConfig> diamondPacks;
+
   const EconomyConfig({
     required this.startingDiamonds,
     required this.diamondsPerCompletion,
@@ -57,7 +111,46 @@ class EconomyConfig {
     required this.milestone30Bomb,
     required this.milestone65Diamonds,
     required this.milestone100Diamonds,
+    this.isShopEnabled = true,
+    this.diamondPacks = defaultDiamondPacks,
   });
+
+  static const List<DiamondPackConfig> defaultDiamondPacks = [
+    DiamondPackConfig(
+      productId: 'pixel_art_diamonds_starter',
+      amount: 500,
+      title: 'Starter Pack',
+      badge: '80% OFF',
+      bonusText: 'SPECIAL BUNDLE',
+      isFeatured: false,
+      bonusBombs: 3,
+      bonusWands: 3,
+    ),
+    DiamondPackConfig(
+      productId: 'pixel_art_diamonds_500',
+      amount: 500,
+      title: 'Handful of Diamonds',
+      badge: '',
+      bonusText: '',
+      isFeatured: false,
+    ),
+    DiamondPackConfig(
+      productId: 'pixel_art_diamonds_1200',
+      amount: 1200,
+      title: 'Bag of Diamonds',
+      badge: 'MOST POPULAR',
+      bonusText: '+50% EXTRA',
+      isFeatured: true,
+    ),
+    DiamondPackConfig(
+      productId: 'pixel_art_diamonds_3000',
+      amount: 3000,
+      title: 'Chest of Diamonds',
+      badge: 'BEST VALUE',
+      bonusText: '+100% EXTRA',
+      isFeatured: false,
+    ),
+  ];
 
   /// The app's hardcoded values (pixel_art_app/lib/config/app_constants.dart).
   static const EconomyConfig defaults = EconomyConfig(
@@ -82,6 +175,8 @@ class EconomyConfig {
     milestone30Bomb: 1,
     milestone65Diamonds: 20,
     milestone100Diamonds: 30,
+    isShopEnabled: true,
+    diamondPacks: defaultDiamondPacks,
   );
 
   factory EconomyConfig.fromMap(Map<String, dynamic> map) {
@@ -91,6 +186,24 @@ class EconomyConfig {
     }
 
     const d = defaults;
+
+    List<DiamondPackConfig> packs = defaultDiamondPacks;
+    if (map['diamondPacks'] is List) {
+      final rawList = map['diamondPacks'] as List;
+      final parsed = rawList
+          .whereType<Map<String, dynamic>>()
+          .map((e) => DiamondPackConfig.fromMap(e))
+          .where((p) => p.productId.isNotEmpty && p.amount > 0)
+          .toList();
+      if (parsed.isNotEmpty) {
+        packs = parsed;
+      }
+    }
+
+    final bool isShopEnabled = map['isShopEnabled'] as bool? ??
+        map['shopEnabled'] as bool? ??
+        d.isShopEnabled;
+
     return EconomyConfig(
       startingDiamonds: f('startingDiamonds', d.startingDiamonds),
       diamondsPerCompletion:
@@ -116,6 +229,8 @@ class EconomyConfig {
       milestone30Bomb: f('milestone30Bomb', d.milestone30Bomb),
       milestone65Diamonds: f('milestone65Diamonds', d.milestone65Diamonds),
       milestone100Diamonds: f('milestone100Diamonds', d.milestone100Diamonds),
+      isShopEnabled: isShopEnabled,
+      diamondPacks: packs,
     );
   }
 
@@ -142,6 +257,9 @@ class EconomyConfig {
       'milestone30Bomb': milestone30Bomb,
       'milestone65Diamonds': milestone65Diamonds,
       'milestone100Diamonds': milestone100Diamonds,
+      'isShopEnabled': isShopEnabled,
+      'diamondPacks': diamondPacks.map((p) => p.toMap()).toList(),
     };
   }
 }
+

@@ -473,6 +473,8 @@ class _ArtworkEditorScreenState extends State<ArtworkEditorScreen> {
             visible: !entry.hidden,
             sortOrder: entry.sortOrder,
             minAppVersion: RemoteArtwork.requiredMinAppVersion(copy),
+            // Lets the app hand the user's saved progress off to this copy.
+            replaces: entry.art.id,
           ),
         );
         final o = entry.override;

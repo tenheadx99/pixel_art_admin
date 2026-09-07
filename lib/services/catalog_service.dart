@@ -337,4 +337,12 @@ class CatalogService {
     final snap = await _db.doc(FirestorePaths.flavorDoc(flavorId)).get();
     return (snap.data()?['premiumArtworksEnabled'] as bool?) ?? true;
   }
+
+  /// Manually bump catalogVersion to push catalog updates live to mobile clients.
+  Future<void> bumpCatalogVersion(String flavorId) {
+    final batch = _db.batch();
+    _bumpVersion(batch, flavorId);
+    return batch.commit();
+  }
 }
+

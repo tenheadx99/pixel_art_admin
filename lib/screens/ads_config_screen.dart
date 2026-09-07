@@ -23,6 +23,8 @@ class _AdsConfigScreenState extends State<AdsConfigScreen> {
   final _banner = TextEditingController();
   final _interstitial = TextEditingController();
   final _rewarded = TextEditingController();
+  final _rewardedInterstitial = TextEditingController();
+  final _native = TextEditingController();
   final _appOpen = TextEditingController();
   final _interstitialCooldown = TextEditingController();
   final _interstitialMinSession = TextEditingController();
@@ -48,6 +50,8 @@ class _AdsConfigScreenState extends State<AdsConfigScreen> {
         _banner,
         _interstitial,
         _rewarded,
+        _rewardedInterstitial,
+        _native,
         _appOpen,
         _interstitialCooldown,
         _interstitialMinSession,
@@ -62,6 +66,8 @@ class _AdsConfigScreenState extends State<AdsConfigScreen> {
       _banner.text = config.bannerAdUnitId ?? '';
       _interstitial.text = config.interstitialAdUnitId ?? '';
       _rewarded.text = config.rewardedAdUnitId ?? '';
+      _rewardedInterstitial.text = config.rewardedInterstitialAdUnitId ?? '';
+      _native.text = config.nativeAdUnitId ?? '';
       _appOpen.text = config.appOpenAdUnitId ?? '';
       _interstitialCooldown.text =
           config.interstitialCooldownS?.toString() ?? '';
@@ -81,6 +87,11 @@ class _AdsConfigScreenState extends State<AdsConfigScreen> {
           _interstitial.text.trim().isEmpty ? null : _interstitial.text.trim(),
       rewardedAdUnitId:
           _rewarded.text.trim().isEmpty ? null : _rewarded.text.trim(),
+      rewardedInterstitialAdUnitId: _rewardedInterstitial.text.trim().isEmpty
+          ? null
+          : _rewardedInterstitial.text.trim(),
+      nativeAdUnitId:
+          _native.text.trim().isEmpty ? null : _native.text.trim(),
       appOpenAdUnitId:
           _appOpen.text.trim().isEmpty ? null : _appOpen.text.trim(),
       interstitialCooldownS: int.tryParse(_interstitialCooldown.text),
@@ -159,6 +170,10 @@ class _AdsConfigScreenState extends State<AdsConfigScreen> {
         _field(_interstitial, 'Interstitial ad unit ID',
             hint: d.interstitialAdUnitId!),
         _field(_rewarded, 'Rewarded ad unit ID', hint: d.rewardedAdUnitId!),
+        _field(_rewardedInterstitial, 'Rewarded Interstitial ad unit ID',
+            hint: d.rewardedInterstitialAdUnitId ?? 'ca-app-pub-9064606616675657/5354046379'),
+        _field(_native, 'Native ad unit ID',
+            hint: d.nativeAdUnitId ?? 'ca-app-pub-9064606616675657/2247696110'),
         _field(_appOpen, 'App-open ad unit ID', hint: d.appOpenAdUnitId!),
         const SizedBox(height: 16),
         Text('Pacing', style: Theme.of(context).textTheme.titleMedium),

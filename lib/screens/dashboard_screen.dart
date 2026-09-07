@@ -84,6 +84,61 @@ class _DashboardScreenState extends State<DashboardScreen> {
     );
   }
 
+  Future<void> _publishVersion(BuildContext context, int? currentVersion) async {
+    final flavor = context.read<AdminState>().flavor;
+    final catalogService = context.read<CatalogService>();
+    final nextVersion = (currentVersion ?? 0) + 1;
+
+    final confirm = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Row(
+          children: [
+            Icon(Icons.rocket_launch_rounded, color: Colors.deepPurple),
+            SizedBox(width: 8),
+            Text('Publish Catalog Version Bump?'),
+          ],
+        ),
+        content: Text(
+          'This will increment ${flavor.displayName}\'s catalog version to $nextVersion.\n\n'
+          'Mobile app clients will automatically detect the version change and pull the latest catalog updates.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton.icon(
+            onPressed: () => Navigator.pop(context, true),
+            icon: const Icon(Icons.rocket_launch_rounded),
+            label: Text('Publish v$nextVersion'),
+          ),
+        ],
+      ),
+    );
+
+    if (confirm != true) return;
+
+    try {
+      await catalogService.bumpCatalogVersion(flavor.id);
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('Published! Catalog version is now v$nextVersion.'),
+            backgroundColor: Colors.green.shade800,
+          ),
+        );
+      }
+      _refresh();
+    } catch (e) {
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Failed to publish version bump: $e')),
+        );
+      }
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final flavor = context.watch<AdminState>().flavor;
@@ -181,6 +236,17 @@ class _DashboardScreenState extends State<DashboardScreen> {
                           ),
                     ),
                   ),
+                  if (d.catalogVersion != null) ...[
+                    const SizedBox(width: 8),
+                    FilledButton.icon(
+                      style: FilledButton.styleFrom(
+                        visualDensity: VisualDensity.compact,
+                      ),
+                      onPressed: () => _publishVersion(context, d.catalogVersion),
+                      icon: const Icon(Icons.rocket_launch_rounded, size: 16),
+                      label: const Text('Publish Live'),
+                    ),
+                  ],
                 ],
               ),
             ),

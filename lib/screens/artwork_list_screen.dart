@@ -577,6 +577,49 @@ class _ArtworkListScreenState extends State<ArtworkListScreen> {
     }
   }
 
+  Future<void> _publishCatalogVersion() async {
+    final flavor = context.read<AdminState>().flavor;
+    final catalog = context.read<CatalogService>();
+    final confirm = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Row(
+          children: [
+            Icon(Icons.rocket_launch_rounded, color: Colors.deepPurple),
+            SizedBox(width: 8),
+            Text('Publish Catalog Changes?'),
+          ],
+        ),
+        content: Text(
+          'This will increment ${flavor.displayName}\'s catalog version live.\n\n'
+          'Mobile app clients will be signaled to pull the latest artwork additions, updates, and overrides.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton.icon(
+            onPressed: () => Navigator.pop(context, true),
+            icon: const Icon(Icons.rocket_launch_rounded),
+            label: const Text('Publish Live'),
+          ),
+        ],
+      ),
+    );
+    if (confirm != true) return;
+
+    await _run(() => catalog.bumpCatalogVersion(_flavorId));
+    if (mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Catalog version published live!'),
+          backgroundColor: Colors.green,
+        ),
+      );
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final flavor = context.watch<AdminState>().flavor;
@@ -719,10 +762,15 @@ class _ArtworkListScreenState extends State<ArtworkListScreen> {
                           icon: const Icon(Icons.swap_vert_rounded),
                           label: Text(isMobile ? 'Reorder' : 'Reorder catalog'),
                         ),
-                        FilledButton.icon(
+                        OutlinedButton.icon(
                           onPressed: _uploadJson,
                           icon: const Icon(Icons.upload_file_rounded),
                           label: const Text('Upload JSON'),
+                        ),
+                        FilledButton.icon(
+                          onPressed: _publishCatalogVersion,
+                          icon: const Icon(Icons.rocket_launch_rounded),
+                          label: const Text('Publish Live'),
                         ),
                         IconButton(
                           tooltip: 'Reload',
@@ -963,6 +1011,7 @@ class _ArtworkListScreenState extends State<ArtworkListScreen> {
         else
           Expanded(
             child: ListView.builder(
+              cacheExtent: 1500,
               padding: EdgeInsets.all(isMobile ? 16 : 24),
               itemCount: visible.length,
               itemBuilder: (context, i) =>
