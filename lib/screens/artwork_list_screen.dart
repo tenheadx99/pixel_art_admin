@@ -39,6 +39,7 @@ class _ArtworkListScreenState extends State<ArtworkListScreen> {
   bool _reorderMode = false;
   bool _orderDirty = false;
   bool _batchMode = false;
+  bool _isGridView = false;
   bool _busy = false;
   final Set<String> _selectedArtIds = {};
   final _searchController = TextEditingController();
@@ -79,11 +80,11 @@ class _ArtworkListScreenState extends State<ArtworkListScreen> {
 
   bool _globalPremiumEnabled = true;
 
-  Future<void> _load() async {
+  Future<void> _load({bool forceRefresh = false}) async {
     try {
       final catalog = context.read<CatalogService>();
       final (entries, stats, globalPremium) = await (
-        catalog.loadCatalog(_flavorId),
+        catalog.loadCatalog(_flavorId, forceRefresh: forceRefresh),
         catalog.loadStats(_flavorId),
         catalog.loadPremiumArtworksEnabled(_flavorId),
       ).wait;
@@ -777,6 +778,29 @@ class _ArtworkListScreenState extends State<ArtworkListScreen> {
                           onPressed: _load,
                           icon: const Icon(Icons.refresh_rounded),
                         ),
+                        const SizedBox(width: 4),
+                        SegmentedButton<bool>(
+                          showSelectedIcon: false,
+                          style: const ButtonStyle(
+                            visualDensity: VisualDensity.compact,
+                            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                          ),
+                          segments: const [
+                            ButtonSegment(
+                              value: false,
+                              icon: Icon(Icons.view_list_rounded, size: 18),
+                              tooltip: 'List View',
+                            ),
+                            ButtonSegment(
+                              value: true,
+                              icon: Icon(Icons.grid_view_rounded, size: 18),
+                              tooltip: 'Gallery Grid View',
+                            ),
+                          ],
+                          selected: {_isGridView},
+                          onSelectionChanged: (set) =>
+                              setState(() => _isGridView = set.first),
+                        ),
                       ],
                     ),
                   ],
@@ -1008,10 +1032,26 @@ class _ArtworkListScreenState extends State<ArtworkListScreen> {
               ),
             ),
           )
+        else if (_isGridView)
+          Expanded(
+            child: GridView.builder(
+              cacheExtent: 250,
+              padding: EdgeInsets.all(isMobile ? 12 : 20),
+              gridDelegate: SliverGridDelegateWithMaxCrossAxisExtent(
+                maxCrossAxisExtent: isMobile ? 190 : 250,
+                mainAxisSpacing: 12,
+                crossAxisSpacing: 12,
+                childAspectRatio: isMobile ? 0.72 : 0.74,
+              ),
+              itemCount: visible.length,
+              itemBuilder: (context, i) =>
+                  _buildGridCard(context, visible[i], flavor.gemStyle, isMobile),
+            ),
+          )
         else
           Expanded(
             child: ListView.builder(
-              cacheExtent: 1500,
+              cacheExtent: 250,
               padding: EdgeInsets.all(isMobile ? 16 : 24),
               itemCount: visible.length,
               itemBuilder: (context, i) =>
@@ -1019,6 +1059,223 @@ class _ArtworkListScreenState extends State<ArtworkListScreen> {
             ),
           ),
       ],
+    );
+  }
+
+  Widget _buildGridCard(
+      BuildContext context, CatalogEntry entry, bool gemStyle, bool isMobile) {
+    final art = entry.art;
+    final completions = _stats[art.id] ?? 0;
+    final isDraft = !entry.isBundled && !entry.remote!.visible;
+    final isSelected = _selectedArtIds.contains(art.id);
+    final theme = Theme.of(context);
+
+    return Card(
+      clipBehavior: Clip.antiAlias,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(12),
+        side: BorderSide(
+          color: isSelected
+              ? theme.colorScheme.primary
+              : theme.colorScheme.outlineVariant.withValues(alpha: 0.5),
+          width: isSelected ? 2 : 1,
+        ),
+      ),
+      child: InkWell(
+        onTap: _batchMode
+            ? () {
+                setState(() {
+                  if (isSelected) {
+                    _selectedArtIds.remove(art.id);
+                  } else {
+                    _selectedArtIds.add(art.id);
+                  }
+                });
+              }
+            : () => ArtworkPreviewDialog.show(
+                  context,
+                  art: art,
+                  gemStyle: gemStyle,
+                  subtitle:
+                      '${entry.isBundled ? "Bundled Catalog" : "Remote Catalog"} • ${entry.category}',
+                ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(8, 8, 8, 4),
+              child: Row(
+                children: [
+                  if (_batchMode) ...[
+                    SizedBox(
+                      width: 22,
+                      height: 22,
+                      child: Checkbox(
+                        value: isSelected,
+                        onChanged: (val) {
+                          setState(() {
+                            if (val == true) {
+                              _selectedArtIds.add(art.id);
+                            } else {
+                              _selectedArtIds.remove(art.id);
+                            }
+                          });
+                        },
+                      ),
+                    ),
+                    const SizedBox(width: 4),
+                  ],
+                  Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                    decoration: BoxDecoration(
+                      color: entry.isBundled
+                          ? Colors.blue.withValues(alpha: 0.12)
+                          : Colors.teal.withValues(alpha: 0.12),
+                      borderRadius: BorderRadius.circular(4),
+                    ),
+                    child: Text(
+                      entry.isBundled ? 'BUNDLED' : 'REMOTE',
+                      style: TextStyle(
+                        fontSize: 9,
+                        fontWeight: FontWeight.bold,
+                        color: entry.isBundled ? Colors.blue.shade700 : Colors.teal.shade700,
+                      ),
+                    ),
+                  ),
+                  const Spacer(),
+                  if (entry.isPremium)
+                    const Tooltip(
+                      message: 'Premium artwork',
+                      child: Icon(Icons.workspace_premium_rounded,
+                          size: 16, color: Colors.amber),
+                    ),
+                  if (entry.hidden || isDraft)
+                    const Padding(
+                      padding: EdgeInsets.only(left: 4),
+                      child: Tooltip(
+                        message: 'Hidden from client app',
+                        child: Icon(Icons.visibility_off_rounded,
+                            size: 16, color: Colors.grey),
+                      ),
+                    ),
+                ],
+              ),
+            ),
+            Expanded(
+              child: Center(
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 8.0, vertical: 4.0),
+                  child: ArtPreview(
+                    art: art,
+                    gemStyle: gemStyle,
+                    size: isMobile ? 80 : 100,
+                  ),
+                ),
+              ),
+            ),
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    art.name,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13),
+                  ),
+                  const SizedBox(height: 2),
+                  Row(
+                    children: [
+                      Text(
+                        '${art.gridWidth}×${art.gridHeight}',
+                        style: TextStyle(
+                          fontSize: 11,
+                          color: theme.colorScheme.outline,
+                          fontWeight: FontWeight.w500,
+                        ),
+                      ),
+                      const SizedBox(width: 6),
+                      Text('•', style: TextStyle(color: theme.colorScheme.outline, fontSize: 10)),
+                      const SizedBox(width: 6),
+                      Expanded(
+                        child: Text(
+                          entry.category,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontSize: 11,
+                            color: theme.colorScheme.outline,
+                          ),
+                        ),
+                      ),
+                      if (completions > 0) ...[
+                        const SizedBox(width: 4),
+                        Text(
+                          '$completions✓',
+                          style: TextStyle(
+                            fontSize: 10,
+                            color: Colors.green.shade700,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      ],
+                    ],
+                  ),
+                ],
+              ),
+            ),
+            Container(
+              decoration: BoxDecoration(
+                color: theme.colorScheme.surfaceContainerHighest.withValues(alpha: 0.3),
+                border: Border(
+                  top: BorderSide(
+                    color: theme.colorScheme.outlineVariant.withValues(alpha: 0.3),
+                  ),
+                ),
+              ),
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+                children: [
+                  IconButton(
+                    visualDensity: VisualDensity.compact,
+                    tooltip: 'Edit details',
+                    icon: const Icon(Icons.edit_rounded, size: 16),
+                    onPressed: () => _openEditor(entry, gemStyle),
+                  ),
+                  IconButton(
+                    visualDensity: VisualDensity.compact,
+                    tooltip: entry.hidden || isDraft ? 'Show' : 'Hide',
+                    icon: Icon(
+                      entry.hidden || isDraft
+                          ? Icons.visibility_off_rounded
+                          : Icons.visibility_rounded,
+                      size: 16,
+                    ),
+                    onPressed: () => _toggleHidden(entry),
+                  ),
+                  IconButton(
+                    visualDensity: VisualDensity.compact,
+                    tooltip: entry.isPremium ? 'Make Free' : 'Make Premium',
+                    icon: Icon(
+                      Icons.workspace_premium_rounded,
+                      size: 16,
+                      color: entry.isPremium ? Colors.amber : null,
+                    ),
+                    onPressed: () => _togglePremium(entry),
+                  ),
+                  IconButton(
+                    visualDensity: VisualDensity.compact,
+                    tooltip: '${art.unlockDiamondCost} 💎',
+                    icon: const Icon(Icons.diamond_rounded, size: 16, color: Colors.amber),
+                    onPressed: () => _editDiamondCost(entry),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
     );
   }
 

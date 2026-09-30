@@ -109,4 +109,83 @@ void main() {
     final colored = await _countArtworkPixels(tester);
     expect(colored, greaterThan(0), reason: 'gem preview painted no pixels');
   });
+
+  testWidgets('changing grid size updates preview dimensions', (tester) async {
+    await _pumpCreatorAndPick(tester, kFlavors.first);
+    expect(find.text('32×32'), findsWidgets);
+
+    // Tap the 48x48 preset chip
+    final chip48 = find.widgetWithText(ChoiceChip, '48×48');
+    expect(chip48, findsOneWidget);
+    await tester.tap(chip48);
+    await tester.pump();
+    await tester.pump(Duration.zero);
+    await tester.pump(const Duration(milliseconds: 30));
+    await tester.pump();
+
+    expect(find.text('48×48'), findsWidgets);
+  });
+
+  testWidgets('picking a new image updates preview and does not show old image',
+      (tester) async {
+    await _pumpCreatorAndPick(tester, kFlavors.first);
+    var redPixels = await _countArtworkPixels(tester);
+    expect(redPixels, greaterThan(0));
+
+    // Clear and start new artwork with a blue image
+    final srcBlue = img.Image(width: 20, height: 20);
+    img.fill(srcBlue, color: img.ColorRgb8(30, 40, 220));
+    final blueBytes = Uint8List.fromList(img.encodePng(srcBlue));
+    FilePickerPlatform.instance = _FakeFilePicker(blueBytes);
+
+    // Tap "New artwork" button
+    await tester.tap(find.widgetWithText(OutlinedButton, 'New artwork'));
+    await tester.pumpAndSettle();
+    expect(find.text('No images yet'), findsOneWidget);
+
+    // Choose the new blue image
+    await tester.tap(find.textContaining('Choose images').first);
+    await tester.pump();
+    await tester.pump(Duration.zero);
+    await tester.pump(const Duration(milliseconds: 30));
+    await tester.pump();
+
+    // Verify it is no longer showing the red image
+    redPixels = await _countArtworkPixels(tester);
+    expect(redPixels, equals(0), reason: 'should not show old red image');
+
+    // Count blue pixels
+    var bluePixels = 0;
+    await tester.runAsync(() async {
+      final boundary = tester.renderObject(find.descendant(
+        of: find.byType(ArtPreview),
+        matching: find.byType(RepaintBoundary),
+      )) as RenderRepaintBoundary;
+      final image = await boundary.toImage();
+      final data = await image.toByteData();
+      final bytes = data!.buffer.asUint8List();
+      for (var i = 0; i < bytes.length; i += 4) {
+        if (bytes[i + 2] > 130 && bytes[i] < 110 && bytes[i + 1] < 110) {
+          bluePixels++;
+        }
+      }
+    });
+    expect(bluePixels, greaterThan(0), reason: 'should paint new blue pixels');
+  });
+
+  testWidgets('reference view toggle displays reference image', (tester) async {
+    await _pumpCreatorAndPick(tester, kFlavors.first);
+
+    // Tap Reference segment
+    await tester.tap(find.text('Reference'));
+    await tester.pumpAndSettle();
+
+    expect(find.textContaining('Reference: red.png'), findsOneWidget);
+
+    // Switch back to Pixel Art
+    await tester.tap(find.text('Pixel Art'));
+    await tester.pumpAndSettle();
+
+    expect(find.byType(ArtPreview), findsOneWidget);
+  });
 }

@@ -157,25 +157,10 @@ class PixelArt {
   }
 
   factory PixelArt.fromJson(Map<String, dynamic> json) {
-    final gridStr = json['grid'] as String;
-    final rows = gridStr.split(';');
-    final grid = rows
-        .map((row) => row.split(',').map(int.parse).toList())
-        .toList();
-
-    // Everything downstream (painters, cell index, split slicing) indexes
-    // grid[r][c] bounded by the *declared* dims — a doc whose grid string
-    // disagrees with gridWidth/gridHeight (e.g. transposed by a hand-edited
-    // Firestore doc) would RangeError on every frame. Reject it here so the
-    // callers' existing try/catch guards drop it like any malformed doc.
     final width = (json['gridWidth'] as num).toInt();
     final height = (json['gridHeight'] as num).toInt();
-    if (grid.length != height || grid.any((row) => row.length != width)) {
-      throw FormatException(
-        'grid is ${grid.length} rows but gridWidth/gridHeight say '
-        '${width}x$height',
-      );
-    }
+    final gridStr = json['grid'] as String;
+    final grid = _parseGridString(gridStr, width, height);
 
     final colorMapRaw = json['colorMap'] as Map<String, dynamic>;
     final colorMap = colorMapRaw.map(
@@ -198,5 +183,83 @@ class PixelArt {
       partsX: (json['partsX'] as num?)?.toInt() ?? 1,
       partsY: (json['partsY'] as num?)?.toInt() ?? 1,
     );
+  }
+
+  /// Fast zero-allocation parser for semicolon/comma-delimited grid strings.
+  /// Scans character codes directly instead of creating millions of substring
+  /// allocations during catalog parsing.
+  static List<List<int>> _parseGridString(
+    String str,
+    int width,
+    int height,
+  ) {
+    if (str.isEmpty || width <= 0 || height <= 0) {
+      throw FormatException('Invalid dimensions or empty grid: ${width}x$height');
+    }
+    final grid = List.generate(height, (_) => List<int>.filled(width, 0));
+    var row = 0;
+    var col = 0;
+    var currentNum = 0;
+    var hasNum = false;
+
+    final len = str.length;
+    for (var i = 0; i < len; i++) {
+      final code = str.codeUnitAt(i);
+      if (code >= 48 && code <= 57) {
+        currentNum = currentNum * 10 + (code - 48);
+        hasNum = true;
+      } else if (code == 44) { // ','
+        if (!hasNum) {
+          throw const FormatException('Empty cell value in grid string');
+        }
+        if (row >= height || col >= width) {
+          throw FormatException(
+            'grid has extra cells beyond ${width}x$height',
+          );
+        }
+        grid[row][col] = currentNum;
+        col++;
+        currentNum = 0;
+        hasNum = false;
+      } else if (code == 59) { // ';'
+        if (!hasNum) {
+          throw const FormatException('Empty cell value before semicolon');
+        }
+        if (row >= height || col >= width) {
+          throw FormatException(
+            'grid has extra cells beyond ${width}x$height',
+          );
+        }
+        grid[row][col] = currentNum;
+        if (col != width - 1) {
+          throw FormatException(
+            'Row $row has ${col + 1} columns but gridWidth is $width',
+          );
+        }
+        row++;
+        col = 0;
+        currentNum = 0;
+        hasNum = false;
+      } else if (code == 32 || code == 10 || code == 13) {
+        continue;
+      } else {
+        throw FormatException('Unexpected character code $code in grid string');
+      }
+    }
+
+    if (hasNum) {
+      if (row < height && col < width) {
+        grid[row][col] = currentNum;
+        col++;
+      }
+    }
+
+    if (row != height - 1 || col != width) {
+      throw FormatException(
+        'grid is ${row + (col > 0 ? 1 : 0)} rows but gridWidth/gridHeight say ${width}x$height',
+      );
+    }
+
+    return grid;
   }
 }

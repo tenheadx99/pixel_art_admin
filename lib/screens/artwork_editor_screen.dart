@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 
 import '../core/models/pixel_art.dart';
+import '../core/rendering/art_preview_painter.dart';
 import '../core/rendering/highlighted_art_preview_painter.dart';
 import '../core/schema/artwork_override.dart';
 import '../core/schema/firestore_paths.dart';
@@ -501,6 +502,7 @@ class _ArtworkEditorScreenState extends State<ArtworkEditorScreen> {
           'difficulty': art.difficulty,
         });
       }
+      ArtPreviewPainter.invalidate(entry.art.id);
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(

@@ -86,13 +86,16 @@ class _AnnouncementScreenState extends State<AnnouncementScreen> {
   Widget build(BuildContext context) {
     if (_loading) return const Center(child: CircularProgressIndicator());
     final flavor = context.watch<AdminState>().flavor;
+    final isMobile = MediaQuery.of(context).size.width < 768;
 
     return ListView(
-      padding: const EdgeInsets.all(24),
+      padding: EdgeInsets.all(isMobile ? 16 : 24),
       children: [
         Text(
           '${flavor.displayName} — announcement',
-          style: Theme.of(context).textTheme.headlineSmall,
+          style: isMobile
+              ? Theme.of(context).textTheme.titleLarge
+              : Theme.of(context).textTheme.headlineSmall,
         ),
         const SizedBox(height: 8),
         Text(

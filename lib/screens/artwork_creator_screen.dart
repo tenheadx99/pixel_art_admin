@@ -8,6 +8,7 @@ import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 
 import '../core/models/pixel_art.dart';
+import '../core/rendering/art_preview_painter.dart';
 import '../core/schema/firestore_paths.dart';
 import '../core/schema/remote_artwork.dart';
 import '../services/catalog_service.dart';
@@ -138,6 +139,19 @@ class _ArtworkCreatorScreenState extends State<ArtworkCreatorScreen> {
   bool _removeWhiteBg = false;
 
   final _diamondCost = TextEditingController(text: '100');
+  int _previewTab = 0; // 0 = Pixel Art, 1 = Reference, 2 = Side-by-Side
+
+  void _startNewArtwork() {
+    setState(() {
+      _queue.clear();
+      _preview = null;
+      _selected = 0;
+      _nameEditor.clear();
+      _mergeFrom = null;
+      _convertError = null;
+    });
+    ArtPreviewPainter.clearCache();
+  }
 
   @override
   void dispose() {
@@ -219,7 +233,7 @@ class _ArtworkCreatorScreenState extends State<ArtworkCreatorScreen> {
     await Future<void>.delayed(const Duration(milliseconds: 16));
     if (!mounted) return;
     try {
-      final art = _convertOne(item, id: 'preview');
+      final art = _convertOne(item, id: 'preview_${DateTime.now().microsecondsSinceEpoch}');
       if (mounted) {
         setState(() {
           _preview = art;
@@ -383,7 +397,11 @@ class _ArtworkCreatorScreenState extends State<ArtworkCreatorScreen> {
         setState(() {
           _queue.clear();
           _preview = null;
+          _selected = 0;
+          _nameEditor.clear();
+          _mergeFrom = null;
         });
+        ArtPreviewPainter.clearCache();
       }
     } catch (e) {
       if (mounted) {
@@ -520,6 +538,15 @@ class _ArtworkCreatorScreenState extends State<ArtworkCreatorScreen> {
               label: Text(
                   _queue.isEmpty ? 'Choose images (PNG/JPG)' : 'Add more'),
             ),
+            if (_queue.isNotEmpty)
+              Tooltip(
+                message: 'Clear queue and start a fresh artwork',
+                child: OutlinedButton.icon(
+                  onPressed: _startNewArtwork,
+                  icon: const Icon(Icons.refresh_rounded),
+                  label: const Text('New artwork'),
+                ),
+              ),
             if (_current != null)
               OutlinedButton.icon(
                 onPressed: _cropSelectedImage,
@@ -541,10 +568,17 @@ class _ArtworkCreatorScreenState extends State<ArtworkCreatorScreen> {
             children: [
               for (var i = 0; i < _queue.length; i++)
                 InputChip(
-                  avatar: _queue[i].cropRect != null
-                      ? const Icon(Icons.crop_rounded,
-                          size: 16, color: Colors.amber)
-                      : null,
+                  avatar: ClipRRect(
+                    borderRadius: BorderRadius.circular(4),
+                    child: Image.memory(
+                      _queue[i].bytes,
+                      width: 20,
+                      height: 20,
+                      fit: BoxFit.cover,
+                      errorBuilder: (context, error, stackTrace) =>
+                          const Icon(Icons.image_outlined, size: 16),
+                    ),
+                  ),
                   label: ConstrainedBox(
                     constraints: const BoxConstraints(maxWidth: 160),
                     child: Text(
@@ -692,6 +726,28 @@ class _ArtworkCreatorScreenState extends State<ArtworkCreatorScreen> {
               ],
             ),
           ),
+        if (!_splitLarge) ...[
+          Text('Grid presets', style: Theme.of(context).textTheme.labelMedium),
+          const SizedBox(height: 6),
+          Wrap(
+            spacing: 6,
+            runSpacing: 6,
+            children: [
+              for (final size in _gridSizes)
+                ChoiceChip(
+                  label: Text('${_dimsFor(size).$1}×${_dimsFor(size).$2}'),
+                  selected: _gridSize == size,
+                  onSelected: (selected) {
+                    if (selected) {
+                      setState(() => _gridSize = size);
+                      _scheduleConvert(immediate: true);
+                    }
+                  },
+                ),
+            ],
+          ),
+          const SizedBox(height: 8),
+        ],
         _sliderRow(
           context,
           label: _splitLarge
@@ -984,6 +1040,34 @@ class _ArtworkCreatorScreenState extends State<ArtworkCreatorScreen> {
                         ?.copyWith(fontWeight: FontWeight.w700),
                   ),
                 ),
+                if (_current != null) ...[
+                  SegmentedButton<int>(
+                    style: const ButtonStyle(
+                        visualDensity: VisualDensity.compact),
+                    segments: [
+                      const ButtonSegment(
+                        value: 0,
+                        label: Text('Pixel Art'),
+                        icon: Icon(Icons.grid_on_rounded, size: 14),
+                      ),
+                      const ButtonSegment(
+                        value: 1,
+                        label: Text('Reference'),
+                        icon: Icon(Icons.image_outlined, size: 14),
+                      ),
+                      if (!isMobile)
+                        const ButtonSegment(
+                          value: 2,
+                          label: Text('Side by Side'),
+                          icon: Icon(Icons.compare_arrows_rounded, size: 14),
+                        ),
+                    ],
+                    selected: {_previewTab == 2 && isMobile ? 0 : _previewTab},
+                    onSelectionChanged: (s) =>
+                        setState(() => _previewTab = s.first),
+                  ),
+                  const SizedBox(width: 8),
+                ],
                 if (_converting)
                   const SizedBox(
                     width: 16,
@@ -995,7 +1079,121 @@ class _ArtworkCreatorScreenState extends State<ArtworkCreatorScreen> {
             const SizedBox(height: 12),
             if (preview == null)
               _previewPlaceholder(context, isMobile: isMobile)
-            else ...[
+            else if (_previewTab == 1 && _current != null) ...[
+              Center(
+                child: LayoutBuilder(
+                  builder: (context, constraints) {
+                    final size = math.min(
+                      constraints.maxWidth,
+                      isMobile ? 280.0 : 380.0,
+                    );
+                    final (w, h) = _targetDims;
+                    return Container(
+                      width: size,
+                      height: size,
+                      padding: const EdgeInsets.all(4),
+                      decoration: BoxDecoration(
+                        color: const Color(0xFFF0F0F0),
+                        borderRadius: BorderRadius.circular(8),
+                      ),
+                      child: Center(
+                        child: AspectRatio(
+                          aspectRatio: w / h,
+                          child: ClipRRect(
+                            borderRadius: BorderRadius.circular(6),
+                            child: Image.memory(
+                              _current!.bytes,
+                              fit: BoxFit.contain,
+                            ),
+                          ),
+                        ),
+                      ),
+                    );
+                  },
+                ),
+              ),
+              const SizedBox(height: 12),
+              Center(
+                child: _statChip(
+                  context,
+                  Icons.image_outlined,
+                  'Reference: ${_current!.fileName}',
+                ),
+              ),
+            ] else if (_previewTab == 2 && _current != null && !isMobile) ...[
+              LayoutBuilder(
+                builder: (context, constraints) {
+                  final halfSize = math.min(
+                    (constraints.maxWidth - 20) / 2,
+                    280.0,
+                  );
+                  final (w, h) = _targetDims;
+                  return Row(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      Column(
+                        children: [
+                          Text('Original Reference',
+                              style: Theme.of(context).textTheme.labelSmall),
+                          const SizedBox(height: 6),
+                          Container(
+                            width: halfSize,
+                            height: halfSize,
+                            padding: const EdgeInsets.all(4),
+                            decoration: BoxDecoration(
+                              color: const Color(0xFFF0F0F0),
+                              borderRadius: BorderRadius.circular(8),
+                            ),
+                            child: Center(
+                              child: AspectRatio(
+                                aspectRatio: w / h,
+                                child: ClipRRect(
+                                  borderRadius: BorderRadius.circular(6),
+                                  child: Image.memory(
+                                    _current!.bytes,
+                                    fit: BoxFit.contain,
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(width: 16),
+                      Column(
+                        children: [
+                          Text('Pixel Art Preview',
+                              style: Theme.of(context).textTheme.labelSmall),
+                          const SizedBox(height: 6),
+                          ArtPreview(
+                            art: preview,
+                            gemStyle: flavor.gemStyle,
+                            size: halfSize,
+                          ),
+                        ],
+                      ),
+                    ],
+                  );
+                },
+              ),
+              const SizedBox(height: 12),
+              Wrap(
+                spacing: 6,
+                runSpacing: 6,
+                alignment: WrapAlignment.center,
+                children: [
+                  _statChip(context, Icons.grid_on_rounded,
+                      '${preview.gridWidth}×${preview.gridHeight}'),
+                  _statChip(context, Icons.palette_rounded,
+                      '${preview.colorCount} colors'),
+                  _statChip(context, Icons.apps_rounded,
+                      '${preview.fillableCells} cells'),
+                  if (preview.isSplit)
+                    _statChip(context, Icons.grid_view_rounded,
+                        '${preview.partsX}×${preview.partsY} split'),
+                ],
+              ),
+            ] else ...[
               Center(
                 child: LayoutBuilder(
                   builder: (context, constraints) {
@@ -1012,6 +1210,7 @@ class _ArtworkCreatorScreenState extends State<ArtworkCreatorScreen> {
                           art: preview,
                           gemStyle: flavor.gemStyle,
                           subtitle: 'Live Conversion Preview',
+                          referenceBytes: _current?.bytes,
                         ),
                         child: Stack(
                           children: [

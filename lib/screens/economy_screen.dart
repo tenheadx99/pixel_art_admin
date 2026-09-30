@@ -190,13 +190,16 @@ class _EconomyScreenState extends State<EconomyScreen> {
   Widget build(BuildContext context) {
     if (_loading) return const Center(child: CircularProgressIndicator());
     final flavor = context.watch<AdminState>().flavor;
+    final isMobile = MediaQuery.of(context).size.width < 768;
 
     return ListView(
-      padding: const EdgeInsets.all(24),
+      padding: EdgeInsets.all(isMobile ? 16 : 24),
       children: [
         Text(
           '${flavor.displayName} — economy',
-          style: Theme.of(context).textTheme.headlineSmall,
+          style: isMobile
+              ? Theme.of(context).textTheme.titleLarge
+              : Theme.of(context).textTheme.headlineSmall,
         ),
         const SizedBox(height: 8),
         Text(
@@ -238,7 +241,7 @@ class _EconomyScreenState extends State<EconomyScreen> {
             children: [
               for (final (key, label, def) in group.value)
                 SizedBox(
-                  width: 260,
+                  width: isMobile ? double.infinity : 260,
                   child: TextField(
                     controller: _fields[key],
                     keyboardType: TextInputType.number,
@@ -413,14 +416,15 @@ class _EconomyScreenState extends State<EconomyScreen> {
           ),
         ],
         const SizedBox(height: 24),
-        Row(
+        Wrap(
+          spacing: 12,
+          runSpacing: 12,
           children: [
             FilledButton.icon(
               onPressed: _saving ? null : _save,
               icon: const Icon(Icons.save_rounded),
               label: Text(_saving ? 'Saving…' : 'Save economy config'),
             ),
-            const SizedBox(width: 12),
             OutlinedButton(
               onPressed: _resetDefaults,
               child: const Text('Reset all to defaults'),

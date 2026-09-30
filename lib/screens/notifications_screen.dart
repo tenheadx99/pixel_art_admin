@@ -15,13 +15,16 @@ class NotificationsScreen extends StatelessWidget {
   Widget build(BuildContext context) {
     final flavor = context.watch<AdminState>().flavor;
     final topic = 'pixelart_${flavor.id}';
+    final isMobile = MediaQuery.of(context).size.width < 768;
 
     return ListView(
-      padding: const EdgeInsets.all(24),
+      padding: EdgeInsets.all(isMobile ? 16 : 24),
       children: [
         Text(
           '${flavor.displayName} — push notifications',
-          style: Theme.of(context).textTheme.headlineSmall,
+          style: isMobile
+              ? Theme.of(context).textTheme.titleLarge
+              : Theme.of(context).textTheme.headlineSmall,
         ),
         const SizedBox(height: 8),
         Text(

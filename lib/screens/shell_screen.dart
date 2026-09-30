@@ -14,8 +14,13 @@ import 'dashboard_screen.dart';
 import 'economy_screen.dart';
 import 'notifications_screen.dart';
 
-/// Side navigation + flavor selector. Every section edits the flavor picked
-/// here; switching flavors rebuilds the active section with fresh data.
+class _NavSection {
+  final String? header;
+  final List<({int index, IconData icon, String label, String badge})> items;
+
+  const _NavSection({this.header, required this.items});
+}
+
 class ShellScreen extends StatefulWidget {
   const ShellScreen({super.key});
 
@@ -25,24 +30,62 @@ class ShellScreen extends StatefulWidget {
 
 class _ShellScreenState extends State<ShellScreen> {
   int _index = 0;
+  bool _isSidebarCollapsed = false;
 
-  static const _sections = [
-    (icon: Icons.dashboard_rounded, label: 'Dashboard'),
-    (icon: Icons.image_rounded, label: 'Artworks'),
-    (icon: Icons.auto_awesome_rounded, label: 'Creator'),
-    (icon: Icons.today_rounded, label: 'Daily'),
-    (icon: Icons.ads_click_rounded, label: 'Ads'),
-    (icon: Icons.diamond_rounded, label: 'Economy'),
-    (icon: Icons.campaign_rounded, label: 'Announce'),
-    (icon: Icons.notifications_active_rounded, label: 'Push'),
-    (icon: Icons.system_update_alt_rounded, label: 'App'),
+  static const List<_NavSection> _navGroups = [
+    _NavSection(
+      header: 'OVERVIEW',
+      items: [
+        (index: 0, icon: Icons.dashboard_rounded, label: 'Dashboard', badge: ''),
+      ],
+    ),
+    _NavSection(
+      header: 'CATALOG & ART',
+      items: [
+        (index: 1, icon: Icons.photo_library_rounded, label: 'Artworks', badge: ''),
+        (index: 2, icon: Icons.auto_awesome_rounded, label: 'Creator Studio', badge: ''),
+        (index: 3, icon: Icons.today_rounded, label: 'Daily Schedule', badge: ''),
+      ],
+    ),
+    _NavSection(
+      header: 'MONETIZATION',
+      items: [
+        (index: 4, icon: Icons.ads_click_rounded, label: 'Ads Config', badge: ''),
+        (index: 5, icon: Icons.diamond_rounded, label: 'Economy & Shop', badge: ''),
+      ],
+    ),
+    _NavSection(
+      header: 'COMMUNICATION',
+      items: [
+        (index: 6, icon: Icons.campaign_rounded, label: 'Announcements', badge: ''),
+        (index: 7, icon: Icons.notifications_active_rounded, label: 'Push Alerts', badge: ''),
+      ],
+    ),
+    _NavSection(
+      header: 'SYSTEM',
+      items: [
+        (index: 8, icon: Icons.tune_rounded, label: 'App Config', badge: ''),
+      ],
+    ),
   ];
+
+  String _sectionTitle(int index) {
+    for (final group in _navGroups) {
+      for (final item in group.items) {
+        if (item.index == index) return item.label;
+      }
+    }
+    return 'Admin';
+  }
 
   @override
   Widget build(BuildContext context) {
     final state = context.watch<AdminState>();
     final flavor = state.flavor;
-    final isMobile = MediaQuery.of(context).size.width < 768;
+    final isMobile = MediaQuery.of(context).size.width < 800;
+    final isCollapsed = _isSidebarCollapsed;
+    final theme = Theme.of(context);
+    final userEmail = context.read<AdminAuthService>().user?.email ?? '';
 
     final activeChild = KeyedSubtree(
       key: ValueKey('${flavor.id}-$_index'),
@@ -61,114 +104,514 @@ class _ShellScreenState extends State<ShellScreen> {
 
     return Scaffold(
       appBar: AppBar(
-        title: Text(
-          isMobile ? 'Admin' : 'Pixel Art Admin',
-          overflow: TextOverflow.ellipsis,
-        ),
-        actions: [
-          DropdownButtonHideUnderline(
-            child: DropdownButton<String>(
-              value: flavor.id,
-              items: [
-                for (final f in kFlavors)
-                  DropdownMenuItem(
-                    value: f.id,
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        CircleAvatar(radius: 6, backgroundColor: f.brandColor),
-                        const SizedBox(width: 8),
-                        Text(
-                          isMobile ? f.displayName : '${f.displayName} (${f.id})',
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                      ],
-                    ),
-                  ),
-              ],
-              onChanged: (id) {
-                if (id != null) state.flavor = flavorById(id);
-              },
-            ),
-          ),
-          SizedBox(width: isMobile ? 8 : 16),
-          IconButton(
-            tooltip: 'Sign out',
-            icon: const Icon(Icons.logout_rounded),
-            onPressed: () => context.read<AdminAuthService>().signOut(),
-          ),
-          const SizedBox(width: 8),
-        ],
-      ),
-      drawer: isMobile
-          ? Drawer(
-              child: ListView(
-                padding: EdgeInsets.zero,
+        leadingWidth: isMobile ? 48 : null,
+        titleSpacing: isMobile ? 8 : 16,
+        title: isMobile
+            ? Text(
+                _sectionTitle(_index),
+                overflow: TextOverflow.ellipsis,
+                maxLines: 1,
+                style: theme.textTheme.titleMedium?.copyWith(
+                  fontWeight: FontWeight.bold,
+                ),
+              )
+            : Row(
                 children: [
-                  DrawerHeader(
+                  Container(
+                    padding: const EdgeInsets.all(6),
                     decoration: BoxDecoration(
-                      color: flavor.brandColor.withAlpha(40),
+                      color: flavor.brandColor.withValues(alpha: 0.15),
+                      borderRadius: BorderRadius.circular(8),
                     ),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      children: [
-                        Row(
-                          children: [
-                            CircleAvatar(
-                              radius: 12,
-                              backgroundColor: flavor.brandColor,
-                            ),
-                            const SizedBox(width: 12),
-                            Text(
-                              flavor.displayName,
-                              style: Theme.of(context).textTheme.titleLarge,
-                            ),
-                          ],
-                        ),
-                        const SizedBox(height: 8),
-                        Text(
-                          'Pixel Art Admin',
-                          style: Theme.of(context).textTheme.bodyMedium,
-                        ),
-                      ],
+                    child: Icon(Icons.grid_on_rounded, size: 20, color: flavor.brandColor),
+                  ),
+                  const SizedBox(width: 12),
+                  // Breadcrumbs
+                  Text(
+                    flavor.displayName,
+                    style: theme.textTheme.titleMedium?.copyWith(
+                      fontWeight: FontWeight.bold,
                     ),
                   ),
-                  for (var i = 0; i < _sections.length; i++)
-                    ListTile(
-                      leading: Icon(_sections[i].icon),
-                      title: Text(_sections[i].label),
-                      selected: _index == i,
-                      onTap: () {
-                        setState(() => _index = i);
-                        Navigator.pop(context); // Close drawer
-                      },
+                  const SizedBox(width: 8),
+                  Text(
+                    '/',
+                    style: theme.textTheme.bodyMedium?.copyWith(
+                      color: theme.colorScheme.outline,
                     ),
+                  ),
+                  const SizedBox(width: 8),
+                  Text(
+                    _sectionTitle(_index),
+                    style: theme.textTheme.titleSmall?.copyWith(
+                      color: theme.colorScheme.primary,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
                 ],
               ),
-            )
-          : null,
-      body: isMobile
-          ? activeChild
-          : Row(
-              children: [
-                NavigationRail(
-                  selectedIndex: _index,
-                  labelType: NavigationRailLabelType.all,
-                  onDestinationSelected: (i) => setState(() => _index = i),
-                  destinations: [
-                    for (final s in _sections)
-                      NavigationRailDestination(
-                        icon: Icon(s.icon),
-                        label: Text(s.label),
+        actions: [
+          // Flavor selector button
+          _buildFlavorSelector(context, state, flavor, isMobile),
+          SizedBox(width: isMobile ? 4 : 8),
+
+          // Theme toggle
+          _buildThemeModeButton(context, state),
+          SizedBox(width: isMobile ? 2 : 4),
+
+          // User & Sign out
+          PopupMenuButton<String>(
+            tooltip: 'Admin profile',
+            icon: CircleAvatar(
+              radius: isMobile ? 13 : 15,
+              backgroundColor: theme.colorScheme.primaryContainer,
+              child: Text(
+                userEmail.isNotEmpty ? userEmail[0].toUpperCase() : 'A',
+                style: TextStyle(
+                  fontSize: isMobile ? 11 : 12,
+                  fontWeight: FontWeight.bold,
+                  color: theme.colorScheme.onPrimaryContainer,
+                ),
+              ),
+            ),
+            offset: const Offset(0, 42),
+            itemBuilder: (context) => [
+              if (userEmail.isNotEmpty)
+                PopupMenuItem(
+                  enabled: false,
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      const Text(
+                        'Signed in as',
+                        style: TextStyle(fontSize: 11, color: Colors.grey),
                       ),
+                      Text(
+                        userEmail,
+                        style: const TextStyle(fontWeight: FontWeight.w600),
+                      ),
+                      const Divider(),
+                    ],
+                  ),
+                ),
+              const PopupMenuItem(
+                value: 'logout',
+                child: Row(
+                  children: [
+                    Icon(Icons.logout_rounded, size: 18),
+                    SizedBox(width: 10),
+                    Text('Sign out'),
                   ],
                 ),
-                const VerticalDivider(width: 1),
-                Expanded(child: activeChild),
+              ),
+            ],
+            onSelected: (val) {
+              if (val == 'logout') {
+                context.read<AdminAuthService>().signOut();
+              }
+            },
+          ),
+          SizedBox(width: isMobile ? 8 : 12),
+        ],
+      ),
+      drawer: isMobile ? _buildMobileDrawer(context, state, flavor) : null,
+      body: Row(
+        children: [
+          if (!isMobile)
+            _buildSidebar(context, state, isCollapsed, flavor),
+          if (!isMobile)
+            VerticalDivider(
+              width: 1,
+              thickness: 1,
+              color: theme.colorScheme.outlineVariant.withValues(alpha: 0.35),
+            ),
+          Expanded(child: activeChild),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildFlavorSelector(
+      BuildContext context, AdminState state, Flavor flavor, bool isMobile) {
+    final theme = Theme.of(context);
+
+    return PopupMenuButton<String>(
+      tooltip: 'Switch App Flavor (${flavor.displayName})',
+      position: PopupMenuPosition.under,
+      offset: const Offset(0, 8),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+      child: isMobile
+          ? Container(
+              padding: const EdgeInsets.all(7),
+              decoration: BoxDecoration(
+                color: flavor.brandColor.withValues(alpha: 0.18),
+                shape: BoxShape.circle,
+                border: Border.all(
+                  color: flavor.brandColor.withValues(alpha: 0.6),
+                  width: 1.5,
+                ),
+              ),
+              child: CircleAvatar(radius: 6, backgroundColor: flavor.brandColor),
+            )
+          : Container(
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+              decoration: BoxDecoration(
+                color: theme.colorScheme.surfaceContainerHighest.withValues(alpha: 0.5),
+                borderRadius: BorderRadius.circular(20),
+                border: Border.all(
+                  color: flavor.brandColor.withValues(alpha: 0.4),
+                  width: 1.2,
+                ),
+              ),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  CircleAvatar(radius: 6, backgroundColor: flavor.brandColor),
+                  const SizedBox(width: 8),
+                  Text(
+                    flavor.displayName,
+                    style: theme.textTheme.bodyMedium?.copyWith(
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                  const SizedBox(width: 4),
+                  Icon(Icons.unfold_more_rounded,
+                      size: 16, color: theme.colorScheme.onSurfaceVariant),
+                ],
+              ),
+            ),
+      itemBuilder: (context) => [
+        for (final f in kFlavors)
+          PopupMenuItem<String>(
+            value: f.id,
+            child: Row(
+              children: [
+                CircleAvatar(radius: 7, backgroundColor: f.brandColor),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(
+                        f.displayName,
+                        style: TextStyle(
+                          fontWeight: f.id == flavor.id
+                              ? FontWeight.bold
+                              : FontWeight.normal,
+                          color: f.id == flavor.id ? f.brandColor : null,
+                        ),
+                      ),
+                      Text(
+                        f.androidAppId,
+                        style: theme.textTheme.bodySmall?.copyWith(
+                          fontSize: 10,
+                          color: theme.colorScheme.outline,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                if (f.id == flavor.id)
+                  Icon(Icons.check_rounded, size: 18, color: f.brandColor),
               ],
             ),
+          ),
+      ],
+      onSelected: (id) => state.flavor = flavorById(id),
+    );
+  }
+
+  Widget _buildThemeModeButton(BuildContext context, AdminState state) {
+    final themeMode = state.themeMode;
+    final (icon, tooltip) = switch (themeMode) {
+      ThemeMode.light => (Icons.light_mode_rounded, 'Theme: Light (Click to change)'),
+      ThemeMode.dark => (Icons.dark_mode_rounded, 'Theme: Dark (Click to change)'),
+      ThemeMode.system => (Icons.brightness_auto_rounded, 'Theme: System (Click to change)'),
+    };
+
+    return PopupMenuButton<ThemeMode>(
+      tooltip: tooltip,
+      icon: Icon(icon, size: 20),
+      offset: const Offset(0, 42),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+      itemBuilder: (context) => const [
+        PopupMenuItem(
+          value: ThemeMode.system,
+          child: Row(
+            children: [
+              Icon(Icons.brightness_auto_rounded, size: 18),
+              SizedBox(width: 10),
+              Text('System Default'),
+            ],
+          ),
+        ),
+        PopupMenuItem(
+          value: ThemeMode.light,
+          child: Row(
+            children: [
+              Icon(Icons.light_mode_rounded, size: 18),
+              SizedBox(width: 10),
+              Text('Light Theme'),
+            ],
+          ),
+        ),
+        PopupMenuItem(
+          value: ThemeMode.dark,
+          child: Row(
+            children: [
+              Icon(Icons.dark_mode_rounded, size: 18),
+              SizedBox(width: 10),
+              Text('Dark Theme'),
+            ],
+          ),
+        ),
+      ],
+      onSelected: (mode) => state.themeMode = mode,
+    );
+  }
+
+  Widget _buildSidebar(
+      BuildContext context, AdminState state, bool collapsed, Flavor flavor) {
+    final theme = Theme.of(context);
+    final width = collapsed ? 68.0 : 220.0;
+
+    return AnimatedContainer(
+      duration: const Duration(milliseconds: 200),
+      width: width,
+      color: theme.scaffoldBackgroundColor,
+      child: Column(
+        children: [
+          // Sidebar Nav Items
+          Expanded(
+            child: ListView(
+              padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 8),
+              children: [
+                for (final group in _navGroups) ...[
+                  if (!collapsed && group.header != null)
+                    Padding(
+                      padding: const EdgeInsets.only(left: 12, top: 16, bottom: 6),
+                      child: Text(
+                        group.header!,
+                        style: TextStyle(
+                          fontSize: 10,
+                          fontWeight: FontWeight.w700,
+                          letterSpacing: 1.1,
+                          color: theme.colorScheme.outline,
+                        ),
+                      ),
+                    ),
+                  if (collapsed && group.header != null)
+                    const Padding(
+                      padding: EdgeInsets.symmetric(vertical: 6),
+                      child: Divider(height: 1, indent: 8, endIndent: 8),
+                    ),
+                  for (final item in group.items) ...[
+                    _buildNavItem(
+                      context: context,
+                      icon: item.icon,
+                      label: item.label,
+                      isSelected: _index == item.index,
+                      collapsed: collapsed,
+                      brandColor: flavor.brandColor,
+                      onTap: () => setState(() => _index = item.index),
+                    ),
+                    const SizedBox(height: 2),
+                  ],
+                ],
+              ],
+            ),
+          ),
+          // Collapse / Expand toggle at bottom
+          Padding(
+            padding: const EdgeInsets.all(8.0),
+            child: InkWell(
+              borderRadius: BorderRadius.circular(10),
+              onTap: () => setState(() => _isSidebarCollapsed = !_isSidebarCollapsed),
+              child: Container(
+                padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 12),
+                decoration: BoxDecoration(
+                  borderRadius: BorderRadius.circular(10),
+                  color: theme.colorScheme.surfaceContainerHighest.withValues(alpha: 0.3),
+                ),
+                child: Row(
+                  mainAxisAlignment: collapsed
+                      ? MainAxisAlignment.center
+                      : MainAxisAlignment.start,
+                  children: [
+                    Icon(
+                      collapsed
+                          ? Icons.chevron_right_rounded
+                          : Icons.chevron_left_rounded,
+                      size: 20,
+                      color: theme.colorScheme.onSurfaceVariant,
+                    ),
+                    if (!collapsed) ...[
+                      const SizedBox(width: 8),
+                      Text(
+                        'Collapse sidebar',
+                        style: theme.textTheme.bodySmall?.copyWith(
+                          color: theme.colorScheme.onSurfaceVariant,
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildNavItem({
+    required BuildContext context,
+    required IconData icon,
+    required String label,
+    required bool isSelected,
+    required bool collapsed,
+    required Color brandColor,
+    required VoidCallback onTap,
+  }) {
+    final theme = Theme.of(context);
+
+    final itemWidget = Container(
+      padding: EdgeInsets.symmetric(
+        horizontal: collapsed ? 0 : 12,
+        vertical: 10,
+      ),
+      decoration: BoxDecoration(
+        color: isSelected
+            ? brandColor.withValues(alpha: 0.14)
+            : Colors.transparent,
+        borderRadius: BorderRadius.circular(10),
+        border: isSelected
+            ? Border.all(color: brandColor.withValues(alpha: 0.4), width: 1)
+            : null,
+      ),
+      child: Row(
+        mainAxisAlignment:
+            collapsed ? MainAxisAlignment.center : MainAxisAlignment.start,
+        children: [
+          Icon(
+            icon,
+            size: 20,
+            color: isSelected ? brandColor : theme.colorScheme.onSurfaceVariant,
+          ),
+          if (!collapsed) ...[
+            const SizedBox(width: 12),
+            Expanded(
+              child: Text(
+                label,
+                style: TextStyle(
+                  fontSize: 13,
+                  fontWeight: isSelected ? FontWeight.w600 : FontWeight.w500,
+                  color: isSelected
+                      ? brandColor
+                      : theme.colorScheme.onSurface,
+                ),
+                overflow: TextOverflow.ellipsis,
+              ),
+            ),
+          ],
+        ],
+      ),
+    );
+
+    return InkWell(
+      borderRadius: BorderRadius.circular(10),
+      onTap: onTap,
+      child: collapsed ? Tooltip(message: label, child: itemWidget) : itemWidget,
+    );
+  }
+
+  Widget _buildMobileDrawer(
+      BuildContext context, AdminState state, Flavor flavor) {
+    final theme = Theme.of(context);
+
+    return Drawer(
+      child: ListView(
+        padding: EdgeInsets.zero,
+        children: [
+          DrawerHeader(
+            decoration: BoxDecoration(
+              color: flavor.brandColor.withValues(alpha: 0.15),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                Row(
+                  children: [
+                    CircleAvatar(
+                      radius: 14,
+                      backgroundColor: flavor.brandColor,
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Text(
+                        flavor.displayName,
+                        style: theme.textTheme.titleLarge?.copyWith(
+                          fontWeight: FontWeight.bold,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 8),
+                Text(
+                  flavor.androidAppId,
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    color: theme.colorScheme.outline,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          for (final group in _navGroups) ...[
+            if (group.header != null)
+              Padding(
+                padding: const EdgeInsets.only(left: 16, top: 12, bottom: 4),
+                child: Text(
+                  group.header!,
+                  style: TextStyle(
+                    fontSize: 10,
+                    fontWeight: FontWeight.bold,
+                    color: theme.colorScheme.outline,
+                  ),
+                ),
+              ),
+            for (final item in group.items)
+              ListTile(
+                dense: true,
+                leading: Icon(
+                  item.icon,
+                  color: _index == item.index ? flavor.brandColor : null,
+                ),
+                title: Text(
+                  item.label,
+                  style: TextStyle(
+                    fontWeight: _index == item.index
+                        ? FontWeight.bold
+                        : FontWeight.normal,
+                    color: _index == item.index ? flavor.brandColor : null,
+                  ),
+                ),
+                selected: _index == item.index,
+                selectedTileColor: flavor.brandColor.withValues(alpha: 0.1),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(8),
+                ),
+                onTap: () {
+                  setState(() => _index = item.index);
+                  Navigator.pop(context);
+                },
+              ),
+          ],
+        ],
+      ),
     );
   }
 }
-

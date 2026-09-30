@@ -38,19 +38,47 @@ class ArtPreviewPainter extends CustomPainter {
   static final Map<String, Picture> _globalPictureCache = {};
   static const int _maxCacheEntries = 600;
 
-  static void clearCache() => _globalPictureCache.clear();
+  static void clearCache() {
+    for (final picture in _globalPictureCache.values) {
+      picture.dispose();
+    }
+    _globalPictureCache.clear();
+  }
+
+  /// Evicts all cached pictures for a specific artwork ID (e.g. after edit).
+  static void invalidate(String id) {
+    final toRemove = <String>[];
+    for (final entry in _globalPictureCache.entries) {
+      if (entry.key.startsWith('${id}_')) {
+        entry.value.dispose();
+        toRemove.add(entry.key);
+      }
+    }
+    for (final k in toRemove) {
+      _globalPictureCache.remove(k);
+    }
+  }
 
   @override
   void paint(Canvas canvas, Size size) {
+    // Only cache stable catalog/gallery artworks — dynamic previews and
+    // highlighted inspector painters must paint live.
+    final cacheable = !art.id.startsWith('preview') && art.id.isNotEmpty;
+    if (!cacheable) {
+      paintContent(canvas, size);
+      return;
+    }
     final key =
-        '${art.id}_${art.hashCode}_${size.width.toInt()}x${size.height.toInt()}_${dimmed}_$gemStyle';
+        '${art.id}_${size.width.toInt()}x${size.height.toInt()}_${dimmed}_$gemStyle';
     var picture = _globalPictureCache[key];
     if (picture == null) {
       final recorder = PictureRecorder();
       paintContent(Canvas(recorder), size);
       picture = recorder.endRecording();
       if (_globalPictureCache.length >= _maxCacheEntries) {
-        _globalPictureCache.remove(_globalPictureCache.keys.first);
+        final oldestKey = _globalPictureCache.keys.first;
+        final evicted = _globalPictureCache.remove(oldestKey);
+        evicted?.dispose();
       }
       _globalPictureCache[key] = picture;
     }
@@ -72,16 +100,26 @@ class ArtPreviewPainter extends CustomPainter {
     final cw = size.width / art.gridWidth;
     final ch = size.height / art.gridHeight;
 
+    // Pre-resolve palette once per artwork instead of per-cell lookups
+    final palette = <int, int>{};
+    for (final entry in art.colorMap.entries) {
+      final c = dimmed ? entry.value.withAlpha(90) : entry.value;
+      palette[entry.key] = c.toARGB32();
+    }
+
     final batches = <int, List<double>>{};
+    final halfCw = cw / 2;
+    final halfCh = ch / 2;
+
     for (var r = 0; r < art.gridHeight; r++) {
+      final row = art.grid[r];
+      final y = r * ch + halfCh;
       for (var c = 0; c < art.gridWidth; c++) {
-        final val = art.grid[r][c];
+        final val = row[c];
         if (val <= 0) continue;
-        final color = art.colorForNumber(val) ?? const Color(0x00000000);
-        final key = (dimmed ? color.withAlpha(90) : color).toARGB32();
-        batches.putIfAbsent(key, () => <double>[])
-          ..add(c * cw + cw / 2)
-          ..add(r * ch + ch / 2);
+        final colorKey = palette[val] ?? 0;
+        if (colorKey == 0) continue;
+        (batches[colorKey] ??= <double>[]).addAll([c * cw + halfCw, y]);
       }
     }
 
@@ -152,7 +190,10 @@ class ArtPreviewPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(covariant ArtPreviewPainter oldDelegate) =>
-      oldDelegate.art != art ||
+      !identical(oldDelegate.art, art) ||
+      oldDelegate.art.id != art.id ||
+      oldDelegate.art.gridWidth != art.gridWidth ||
+      oldDelegate.art.gridHeight != art.gridHeight ||
       oldDelegate.dimmed != dimmed ||
       oldDelegate.gemStyle != gemStyle;
 }

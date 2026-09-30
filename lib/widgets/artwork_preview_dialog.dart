@@ -1,3 +1,5 @@
+import 'dart:typed_data';
+
 import 'package:flutter/material.dart';
 
 import '../core/models/pixel_art.dart';
@@ -10,12 +12,14 @@ class ArtworkPreviewDialog extends StatefulWidget {
   final PixelArt art;
   final bool initialGemStyle;
   final String? subtitle;
+  final Uint8List? referenceBytes;
 
   const ArtworkPreviewDialog({
     super.key,
     required this.art,
     this.initialGemStyle = false,
     this.subtitle,
+    this.referenceBytes,
   });
 
   static void show(
@@ -23,6 +27,7 @@ class ArtworkPreviewDialog extends StatefulWidget {
     required PixelArt art,
     bool gemStyle = false,
     String? subtitle,
+    Uint8List? referenceBytes,
   }) {
     showDialog(
       context: context,
@@ -30,6 +35,7 @@ class ArtworkPreviewDialog extends StatefulWidget {
         art: art,
         initialGemStyle: gemStyle,
         subtitle: subtitle,
+        referenceBytes: referenceBytes,
       ),
     );
   }
@@ -40,6 +46,7 @@ class ArtworkPreviewDialog extends StatefulWidget {
 
 class _ArtworkPreviewDialogState extends State<ArtworkPreviewDialog> {
   late bool _gemStyle;
+  bool _showReference = false;
   int? _highlightedColor;
   final TransformationController _transformationController =
       TransformationController();
@@ -146,27 +153,51 @@ class _ArtworkPreviewDialogState extends State<ArtworkPreviewDialog> {
                 runSpacing: 8,
                 crossAxisAlignment: WrapCrossAlignment.center,
                 children: [
-                  const Text('Style: ',
-                      style: TextStyle(fontWeight: FontWeight.w600)),
-                  SegmentedButton<bool>(
-                    style: const ButtonStyle(
-                        visualDensity: VisualDensity.compact),
-                    segments: [
-                      ButtonSegment(
-                        value: false,
-                        label: Text(isMobile ? 'Square' : 'Square Pixels'),
-                        icon: const Icon(Icons.square_rounded, size: 16),
-                      ),
-                      ButtonSegment(
-                        value: true,
-                        label: Text(isMobile ? 'Gem' : 'Gem Art'),
-                        icon: const Icon(Icons.auto_awesome_rounded, size: 16),
-                      ),
-                    ],
-                    selected: {_gemStyle},
-                    onSelectionChanged: (set) =>
-                        setState(() => _gemStyle = set.first),
-                  ),
+                  if (widget.referenceBytes != null) ...[
+                    SegmentedButton<bool>(
+                      style: const ButtonStyle(
+                          visualDensity: VisualDensity.compact),
+                      segments: const [
+                        ButtonSegment(
+                          value: false,
+                          label: Text('Pixel Art'),
+                          icon: Icon(Icons.grid_on_rounded, size: 16),
+                        ),
+                        ButtonSegment(
+                          value: true,
+                          label: Text('Reference Photo'),
+                          icon: Icon(Icons.image_outlined, size: 16),
+                        ),
+                      ],
+                      selected: {_showReference},
+                      onSelectionChanged: (set) =>
+                          setState(() => _showReference = set.first),
+                    ),
+                    const SizedBox(width: 8),
+                  ],
+                  if (!_showReference) ...[
+                    const Text('Style: ',
+                        style: TextStyle(fontWeight: FontWeight.w600)),
+                    SegmentedButton<bool>(
+                      style: const ButtonStyle(
+                          visualDensity: VisualDensity.compact),
+                      segments: [
+                        ButtonSegment(
+                          value: false,
+                          label: Text(isMobile ? 'Square' : 'Square Pixels'),
+                          icon: const Icon(Icons.square_rounded, size: 16),
+                        ),
+                        ButtonSegment(
+                          value: true,
+                          label: Text(isMobile ? 'Gem' : 'Gem Art'),
+                          icon: const Icon(Icons.auto_awesome_rounded, size: 16),
+                        ),
+                      ],
+                      selected: {_gemStyle},
+                      onSelectionChanged: (set) =>
+                          setState(() => _gemStyle = set.first),
+                    ),
+                  ],
                   IconButton.outlined(
                     tooltip: 'Reset Zoom & Pan',
                     icon: const Icon(Icons.center_focus_strong_rounded),
@@ -199,13 +230,18 @@ class _ArtworkPreviewDialogState extends State<ArtworkPreviewDialog> {
                           child: Center(
                             child: AspectRatio(
                               aspectRatio: art.gridWidth / art.gridHeight,
-                              child: CustomPaint(
-                                painter: HighlightedArtPreviewPainter(
-                                  art: art,
-                                  gemStyle: _gemStyle,
-                                  highlightedColor: _highlightedColor,
-                                ),
-                              ),
+                              child: _showReference && widget.referenceBytes != null
+                                  ? Image.memory(
+                                      widget.referenceBytes!,
+                                      fit: BoxFit.contain,
+                                    )
+                                  : CustomPaint(
+                                      painter: HighlightedArtPreviewPainter(
+                                        art: art,
+                                        gemStyle: _gemStyle,
+                                        highlightedColor: _highlightedColor,
+                                      ),
+                                    ),
                             ),
                           ),
                         ),
@@ -222,13 +258,27 @@ class _ArtworkPreviewDialogState extends State<ArtworkPreviewDialog> {
                 ),
               ),
               const SizedBox(height: 10),
-              // Color Palette Inspector
-              Text(
-                _highlightedColor == null
-                    ? 'Palette (${art.colorMap.length} colors) — tap a color to highlight grid cells:'
-                    : 'Highlighting Color #$_highlightedColor — tap again to clear highlight:',
-                style: Theme.of(context).textTheme.bodySmall,
-              ),
+              if (_showReference)
+                Center(
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 8),
+                    child: Text(
+                      'Original reference image used to generate this artwork',
+                      style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                            color: Theme.of(context).colorScheme.primary,
+                            fontWeight: FontWeight.w600,
+                          ),
+                    ),
+                  ),
+                )
+              else ...[
+                // Color Palette Inspector
+                Text(
+                  _highlightedColor == null
+                      ? 'Palette (${art.colorMap.length} colors) — tap a color to highlight grid cells:'
+                      : 'Highlighting Color #$_highlightedColor — tap again to clear highlight:',
+                  style: Theme.of(context).textTheme.bodySmall,
+                ),
               const SizedBox(height: 8),
               Wrap(
                 spacing: 6,
@@ -276,6 +326,7 @@ class _ArtworkPreviewDialogState extends State<ArtworkPreviewDialog> {
                     ),
                 ],
               ),
+            ],
               const SizedBox(height: 16),
               Align(
                 alignment: Alignment.centerRight,

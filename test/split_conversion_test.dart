@@ -86,4 +86,30 @@ void main() {
     );
     expect(plain.toJson().containsKey('partsX'), isFalse);
   });
+
+  test('PixelArt.fromJson correctly rejects mismatched grid dimensions', () {
+    expect(
+      () => PixelArt.fromJson({
+        'id': 'test',
+        'name': 'test',
+        'gridWidth': 3,
+        'gridHeight': 2,
+        'grid': '1,2;3,4', // only 2 cols per row, expected 3
+        'colorMap': {'1': 0xFF000000, '2': 0xFF111111, '3': 0xFF222222, '4': 0xFF333333},
+      }),
+      throwsFormatException,
+    );
+
+    expect(
+      () => PixelArt.fromJson({
+        'id': 'test',
+        'name': 'test',
+        'gridWidth': 2,
+        'gridHeight': 3,
+        'grid': '1,2;3,4', // only 2 rows, expected 3
+        'colorMap': {'1': 0xFF000000, '2': 0xFF111111, '3': 0xFF222222, '4': 0xFF333333},
+      }),
+      throwsFormatException,
+    );
+  });
 }

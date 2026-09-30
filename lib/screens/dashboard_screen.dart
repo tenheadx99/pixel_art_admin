@@ -28,7 +28,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
   }
 
   Future<void> _refresh() {
-    final future = _load();
+    final future = _load(forceRefresh: true);
     setState(() => _future = future);
     return future;
   }
@@ -45,7 +45,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
     return time.toString().split('.').first;
   }
 
-  Future<_DashboardData> _load() async {
+  Future<_DashboardData> _load({bool forceRefresh = false}) async {
     final flavorId = context.read<AdminState>().flavor.id;
     final catalogService = context.read<CatalogService>();
     final configService = context.read<ConfigService>();
@@ -54,7 +54,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
     // Independent reads — run them concurrently instead of back to back.
     final results = await (
       db.doc(FirestorePaths.flavorDoc(flavorId)).get(),
-      catalogService.loadCatalog(flavorId),
+      catalogService.loadCatalog(flavorId, forceRefresh: forceRefresh),
       configService.lastUpdated(flavorId),
     ).wait;
     final flavorDoc = results.$1;
@@ -260,31 +260,130 @@ class _DashboardScreenState extends State<DashboardScreen> {
                     ? (constraints.maxWidth - 10) / 2
                     : 200.0;
                 final stats = [
-                  (Icons.photo_library_rounded, '${d.totalCount}', 'Total'),
-                  (Icons.inventory_2_rounded, '${d.bundledCount}', 'Bundled'),
-                  (Icons.cloud_done_rounded, '${d.remoteCount}', 'Remote'),
-                  (Icons.visibility_off_rounded, '${d.hiddenCount}', 'Hidden'),
+                  (
+                    Icons.photo_library_rounded,
+                    '${d.totalCount}',
+                    'Total Artworks',
+                    flavor.brandColor,
+                  ),
+                  (
+                    Icons.inventory_2_rounded,
+                    '${d.bundledCount}',
+                    'Bundled',
+                    Colors.blue.shade600,
+                  ),
+                  (
+                    Icons.cloud_done_rounded,
+                    '${d.remoteCount}',
+                    'Remote',
+                    Colors.teal.shade600,
+                  ),
+                  (
+                    Icons.visibility_off_rounded,
+                    '${d.hiddenCount}',
+                    'Hidden',
+                    Colors.deepOrange.shade600,
+                  ),
                   (
                     Icons.workspace_premium_rounded,
                     '${d.premiumCount}',
-                    'Premium'
+                    'Premium',
+                    Colors.amber.shade700,
                   ),
                 ];
                 return Wrap(
-                  spacing: 10,
-                  runSpacing: 10,
+                  spacing: 12,
+                  runSpacing: 12,
                   children: [
-                    for (final (icon, value, label) in stats)
+                    for (final (icon, value, label, accent) in stats)
                       _StatCard(
                         label: label,
                         value: value,
                         icon: icon,
+                        accentColor: accent,
                         width: cardWidth,
                         compact: compact,
                       ),
                   ],
                 );
               },
+            ),
+            const SizedBox(height: 24),
+            // Distribution Progress Bar
+            Card(
+              margin: EdgeInsets.zero,
+              child: Padding(
+                padding: const EdgeInsets.all(16),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        const Icon(Icons.donut_small_rounded, size: 18),
+                        const SizedBox(width: 8),
+                        const Text(
+                          'Catalog Distribution',
+                          style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13),
+                        ),
+                        const Spacer(),
+                        Text(
+                          '${d.totalCount} Total Items',
+                          style: Theme.of(context).textTheme.bodySmall,
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 12),
+                    ClipRRect(
+                      borderRadius: BorderRadius.circular(6),
+                      child: SizedBox(
+                        height: 10,
+                        child: Row(
+                          children: [
+                            if (d.bundledCount > 0 && d.totalCount > 0)
+                              Expanded(
+                                flex: d.bundledCount,
+                                child: Container(
+                                  color: Colors.blue.shade600,
+                                  child: const SizedBox.expand(),
+                                ),
+                              ),
+                            if (d.remoteCount > 0 && d.totalCount > 0)
+                              Expanded(
+                                flex: d.remoteCount,
+                                child: Container(
+                                  color: Colors.teal.shade600,
+                                  child: const SizedBox.expand(),
+                                ),
+                              ),
+                          ],
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: 10),
+                    Wrap(
+                      spacing: 16,
+                      runSpacing: 6,
+                      children: [
+                        _buildLegendItem(
+                          context,
+                          color: Colors.blue.shade600,
+                          label: 'Bundled: ${d.bundledCount} (${d.totalCount > 0 ? (d.bundledCount / d.totalCount * 100).round() : 0}%)',
+                        ),
+                        _buildLegendItem(
+                          context,
+                          color: Colors.teal.shade600,
+                          label: 'Remote: ${d.remoteCount} (${d.totalCount > 0 ? (d.remoteCount / d.totalCount * 100).round() : 0}%)',
+                        ),
+                        _buildLegendItem(
+                          context,
+                          color: Colors.amber.shade700,
+                          label: 'Premium: ${d.premiumCount}',
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
             ),
             const SizedBox(height: 32),
             Text('Category Breakdown', style: Theme.of(context).textTheme.titleMedium),
@@ -344,13 +443,51 @@ class _DashboardScreenState extends State<DashboardScreen> {
                     if (i > 0) const Divider(height: 1, indent: 56),
                     ListTile(
                       dense: isMobile,
-                      leading: const Icon(Icons.settings_rounded),
-                      title: Text('config/${entry.key}'),
+                      leading: Container(
+                        padding: const EdgeInsets.all(8),
+                        decoration: BoxDecoration(
+                          color: entry.value != null
+                              ? Colors.green.withValues(alpha: 0.12)
+                              : Colors.grey.withValues(alpha: 0.12),
+                          borderRadius: BorderRadius.circular(8),
+                        ),
+                        child: Icon(
+                          entry.value != null
+                              ? Icons.task_alt_rounded
+                              : Icons.settings_rounded,
+                          size: 18,
+                          color: entry.value != null ? Colors.green : Colors.grey,
+                        ),
+                      ),
+                      title: Text(
+                        'config/${entry.key}',
+                        style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 13),
+                      ),
                       subtitle: Text(
                         entry.value == null
-                            ? 'Never written — app uses Remote Config / '
-                                'built-in defaults'
+                            ? 'Never written — app uses Remote Config / built-in defaults'
                             : 'Last updated ${_relativeTime(entry.value!)}',
+                        style: TextStyle(
+                          fontSize: 12,
+                          color: entry.value == null ? Colors.grey : null,
+                        ),
+                      ),
+                      trailing: Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                        decoration: BoxDecoration(
+                          color: entry.value != null
+                              ? Colors.green.withValues(alpha: 0.1)
+                              : Colors.grey.withValues(alpha: 0.1),
+                          borderRadius: BorderRadius.circular(6),
+                        ),
+                        child: Text(
+                          entry.value != null ? 'SYNCED' : 'DEFAULT',
+                          style: TextStyle(
+                            fontSize: 10,
+                            fontWeight: FontWeight.bold,
+                            color: entry.value != null ? Colors.green : Colors.grey,
+                          ),
+                        ),
                       ),
                     ),
                   ],
@@ -400,40 +537,59 @@ class _DashboardData {
   });
 }
 
+Widget _buildLegendItem(BuildContext context,
+    {required Color color, required String label}) {
+  return Row(
+    mainAxisSize: MainAxisSize.min,
+    children: [
+      CircleAvatar(radius: 4, backgroundColor: color),
+      const SizedBox(width: 6),
+      Text(
+        label,
+        style: Theme.of(context).textTheme.bodySmall?.copyWith(fontSize: 11),
+      ),
+    ],
+  );
+}
+
 class _StatCard extends StatelessWidget {
   final String label;
   final String value;
   final IconData icon;
+  final Color accentColor;
   final double width;
-
-  /// Horizontal icon-beside-number layout for phones, where the tall
-  /// icon-above-number card wastes vertical space.
   final bool compact;
 
   const _StatCard({
     required this.label,
     required this.value,
     required this.icon,
+    required this.accentColor,
     this.width = 200,
     this.compact = false,
   });
 
   @override
   Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
+    final theme = Theme.of(context);
     final iconBadge = Container(
       padding: const EdgeInsets.all(8),
       decoration: BoxDecoration(
-        color: scheme.primaryContainer,
+        color: accentColor.withValues(alpha: 0.14),
         borderRadius: BorderRadius.circular(10),
       ),
-      child: Icon(icon, size: 20, color: scheme.onPrimaryContainer),
+      child: Icon(icon, size: 20, color: accentColor),
     );
 
     return Card(
-      // The theme's default 4px margin breaks 2-per-row width math on
-      // phones — Wrap's spacing already provides the gaps.
       margin: EdgeInsets.zero,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(14),
+        side: BorderSide(
+          color: accentColor.withValues(alpha: 0.25),
+          width: 1.2,
+        ),
+      ),
       child: Container(
         width: width,
         padding: EdgeInsets.all(compact ? 12 : 16),
@@ -441,25 +597,23 @@ class _StatCard extends StatelessWidget {
             ? Row(
                 children: [
                   iconBadge,
-                  const SizedBox(width: 10),
+                  const SizedBox(width: 12),
                   Expanded(
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Text(
                           value,
-                          style: Theme.of(context)
-                              .textTheme
-                              .titleLarge
-                              ?.copyWith(fontWeight: FontWeight.w700),
+                          style: theme.textTheme.titleLarge?.copyWith(
+                            fontWeight: FontWeight.bold,
+                          ),
                           overflow: TextOverflow.ellipsis,
                         ),
                         Text(
                           label,
-                          style: Theme.of(context)
-                              .textTheme
-                              .bodySmall
-                              ?.copyWith(color: scheme.onSurfaceVariant),
+                          style: theme.textTheme.bodySmall?.copyWith(
+                            color: theme.colorScheme.outline,
+                          ),
                           overflow: TextOverflow.ellipsis,
                         ),
                       ],
@@ -470,16 +624,28 @@ class _StatCard extends StatelessWidget {
             : Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  iconBadge,
-                  const SizedBox(height: 8),
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      iconBadge,
+                      CircleAvatar(radius: 3, backgroundColor: accentColor),
+                    ],
+                  ),
+                  const SizedBox(height: 12),
                   Text(
                     value,
-                    style: Theme.of(context).textTheme.headlineMedium,
+                    style: theme.textTheme.headlineMedium?.copyWith(
+                      fontWeight: FontWeight.bold,
+                    ),
                     overflow: TextOverflow.ellipsis,
                   ),
+                  const SizedBox(height: 2),
                   Text(
                     label,
-                    style: Theme.of(context).textTheme.bodySmall,
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      color: theme.colorScheme.outline,
+                      fontWeight: FontWeight.w500,
+                    ),
                     overflow: TextOverflow.ellipsis,
                   ),
                 ],

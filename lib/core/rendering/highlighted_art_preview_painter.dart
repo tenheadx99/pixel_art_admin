@@ -1,3 +1,7 @@
+import 'dart:math' as math;
+import 'dart:typed_data';
+import 'dart:ui' show PointMode;
+
 import 'package:flutter/material.dart';
 
 import 'art_preview_painter.dart';
@@ -15,6 +19,11 @@ class HighlightedArtPreviewPainter extends ArtPreviewPainter {
   });
 
   @override
+  void paint(Canvas canvas, Size size) {
+    paintContent(canvas, size);
+  }
+
+  @override
   void paintContent(Canvas canvas, Size size) {
     if (highlightedColor == null) {
       super.paintContent(canvas, size);
@@ -23,33 +32,57 @@ class HighlightedArtPreviewPainter extends ArtPreviewPainter {
 
     final cellWidth = size.width / art.gridWidth;
     final cellHeight = size.height / art.gridHeight;
-    final paint = Paint();
+    final halfCw = cellWidth / 2;
+    final halfCh = cellHeight / 2;
 
-    for (var y = 0; y < art.gridHeight; y++) {
-      for (var x = 0; x < art.gridWidth; x++) {
-        final colorIndex = art.grid[y][x];
-        if (colorIndex == 0) continue;
-
-        final color = art.colorMap[colorIndex];
-        if (color == null) continue;
-
-        final isMatch = colorIndex == highlightedColor;
-        final rect = Rect.fromLTWH(
-          x * cellWidth,
-          y * cellHeight,
-          cellWidth,
-          cellHeight,
-        );
-
-        paint.color = isMatch ? color : color.withAlpha(40); // dim non-matching
-        if (gemStyle) {
-          final radius =
-              (cellWidth < cellHeight ? cellWidth : cellHeight) * 0.45;
-          canvas.drawCircle(rect.center, radius, paint);
-        } else {
-          canvas.drawRect(rect, paint);
+    if (gemStyle) {
+      final paint = Paint()..style = PaintingStyle.fill;
+      final radius = (cellWidth < cellHeight ? cellWidth : cellHeight) * 0.45;
+      for (var y = 0; y < art.gridHeight; y++) {
+        final row = art.grid[y];
+        final cy = y * cellHeight + halfCh;
+        for (var x = 0; x < art.gridWidth; x++) {
+          final colorIndex = row[x];
+          if (colorIndex <= 0) continue;
+          final color = art.colorMap[colorIndex];
+          if (color == null) continue;
+          final isMatch = colorIndex == highlightedColor;
+          paint.color = isMatch ? color : color.withAlpha(40);
+          canvas.drawCircle(Offset(x * cellWidth + halfCw, cy), radius, paint);
         }
       }
+      return;
+    }
+
+    // Flat rendering: batch cells by colorKey into Float32List for drawRawPoints.
+    // Matched color gets full opacity; non-matched colors get dimmed (alpha 40).
+    final batches = <int, List<double>>{};
+    for (var r = 0; r < art.gridHeight; r++) {
+      final row = art.grid[r];
+      final y = r * cellHeight + halfCh;
+      for (var c = 0; c < art.gridWidth; c++) {
+        final val = row[c];
+        if (val <= 0) continue;
+        final baseColor = art.colorMap[val];
+        if (baseColor == null) continue;
+
+        final isMatch = val == highlightedColor;
+        final effectiveColor = isMatch ? baseColor : baseColor.withAlpha(40);
+        final colorKey = effectiveColor.toARGB32();
+        (batches[colorKey] ??= <double>[]).addAll([c * cellWidth + halfCw, y]);
+      }
+    }
+
+    final paint = Paint()
+      ..strokeCap = StrokeCap.square
+      ..strokeWidth = math.max(cellWidth, cellHeight);
+    for (final entry in batches.entries) {
+      paint.color = Color(entry.key);
+      canvas.drawRawPoints(
+        PointMode.points,
+        Float32List.fromList(entry.value),
+        paint,
+      );
     }
   }
 

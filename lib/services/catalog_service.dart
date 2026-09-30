@@ -65,16 +65,44 @@ class CatalogService {
     }
   }
 
-  Future<List<CatalogEntry>> loadCatalog(String flavorId) async {
-    // The three collections are independent — fetch them concurrently.
-    final snaps = await Future.wait([
+  final Map<String, ({int version, List<CatalogEntry> entries})> _cache = {};
+
+  /// Invalidates the in-memory catalog cache for [flavorId] (or all flavors if null).
+  void invalidateCache([String? flavorId]) {
+    if (flavorId != null) {
+      _cache.remove(flavorId);
+    } else {
+      _cache.clear();
+    }
+  }
+
+  Future<List<CatalogEntry>> loadCatalog(
+    String flavorId, {
+    bool forceRefresh = false,
+  }) async {
+    // Check if we can serve from memory cache by verifying current catalogVersion doc
+    if (!forceRefresh && _cache.containsKey(flavorId)) {
+      try {
+        final flavorSnap = await _db.doc(FirestorePaths.flavorDoc(flavorId)).get();
+        final currentVer = (flavorSnap.data()?[FlavorDocFields.catalogVersion] as num?)?.toInt() ?? 0;
+        final cached = _cache[flavorId];
+        if (cached != null && cached.version == currentVer) {
+          return cached.entries;
+        }
+      } catch (_) {
+        // Fall back to full fetch if version check fails
+      }
+    }
+
+    // Fetch the three collections and flavor doc concurrently.
+    final (bundledSnap, remoteSnap, overridesSnap, flavorSnap) = await (
       _db.collection(FirestorePaths.bundledIndexCol(flavorId)).get(),
       _db.collection(FirestorePaths.artworksCol(flavorId)).get(),
       _db.collection(FirestorePaths.overridesCol(flavorId)).get(),
-    ]);
-    final bundledSnap = snaps[0];
-    final remoteSnap = snaps[1];
-    final overridesSnap = snaps[2];
+      _db.doc(FirestorePaths.flavorDoc(flavorId)).get(),
+    ).wait;
+    final catalogVersion =
+        (flavorSnap.data()?[FlavorDocFields.catalogVersion] as num?)?.toInt() ?? 0;
 
     final overrides = {
       for (final d in overridesSnap.docs)
@@ -98,6 +126,7 @@ class CatalogService {
     ];
 
     entries.sort((a, b) => a.sortOrder.compareTo(b.sortOrder));
+    _cache[flavorId] = (version: catalogVersion, entries: entries);
     return entries;
   }
 
@@ -308,6 +337,7 @@ class CatalogService {
       '${d.day.toString().padLeft(2, '0')}';
 
   void _bumpVersion(WriteBatch batch, String flavorId) {
+    _cache.remove(flavorId);
     batch.set(
       _db.doc(FirestorePaths.flavorDoc(flavorId)),
       {
@@ -320,6 +350,7 @@ class CatalogService {
 
   /// Global toggle for enforcing premium artwork locks across the app.
   Future<void> setPremiumArtworksEnabled(String flavorId, bool enabled) {
+    _cache.remove(flavorId);
     final batch = _db.batch();
     batch.set(
       _db.doc(FirestorePaths.flavorDoc(flavorId)),

@@ -20,27 +20,77 @@ Future<void> main() async {
 class AdminApp extends StatelessWidget {
   const AdminApp({super.key});
 
-  static ThemeData _theme(Brightness brightness) {
+  static ThemeData _theme(Brightness brightness, Color brandColor) {
     final scheme = ColorScheme.fromSeed(
-      seedColor: const Color(0xFF8A2BE2),
+      seedColor: brandColor,
       brightness: brightness,
     );
     return ThemeData(
       colorScheme: scheme,
       useMaterial3: true,
-      // Flat outlined cards read better than shadows in a dense admin UI.
+      scaffoldBackgroundColor: brightness == Brightness.dark
+          ? const Color(0xFF111318)
+          : const Color(0xFFF8F9FC),
+      appBarTheme: AppBarTheme(
+        elevation: 0,
+        scrolledUnderElevation: 1,
+        backgroundColor: brightness == Brightness.dark
+            ? const Color(0xFF161922)
+            : Colors.white,
+        surfaceTintColor: Colors.transparent,
+      ),
       cardTheme: CardThemeData(
         elevation: 0,
+        color: brightness == Brightness.dark
+            ? const Color(0xFF1D212C)
+            : Colors.white,
         shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(12),
-          side: BorderSide(color: scheme.outlineVariant),
+          borderRadius: BorderRadius.circular(14),
+          side: BorderSide(
+            color: scheme.outlineVariant.withValues(alpha: 0.5),
+          ),
         ),
       ),
       inputDecorationTheme: InputDecorationTheme(
-        border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
+        filled: true,
+        fillColor: brightness == Brightness.dark
+            ? const Color(0xFF181C26)
+            : const Color(0xFFF4F6FA),
+        border: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(10),
+          borderSide: BorderSide(color: scheme.outlineVariant.withValues(alpha: 0.6)),
+        ),
+        enabledBorder: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(10),
+          borderSide: BorderSide(color: scheme.outlineVariant.withValues(alpha: 0.4)),
+        ),
+        focusedBorder: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(10),
+          borderSide: BorderSide(color: scheme.primary, width: 1.5),
+        ),
+        contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
       ),
-      snackBarTheme: const SnackBarThemeData(
+      filledButtonTheme: FilledButtonThemeData(
+        style: FilledButton.styleFrom(
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+          padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 12),
+        ),
+      ),
+      outlinedButtonTheme: OutlinedButtonThemeData(
+        style: OutlinedButton.styleFrom(
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+        ),
+      ),
+      chipTheme: ChipThemeData(
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+      ),
+      snackBarTheme: SnackBarThemeData(
         behavior: SnackBarBehavior.floating,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+      ),
+      dividerTheme: DividerThemeData(
+        color: scheme.outlineVariant.withValues(alpha: 0.35),
       ),
     );
   }
@@ -54,13 +104,17 @@ class AdminApp extends StatelessWidget {
         Provider(create: (_) => CatalogService()),
         ChangeNotifierProvider(create: (_) => AdminState()),
       ],
-      child: MaterialApp(
-        title: 'Pixel Art Admin',
-        debugShowCheckedModeBanner: false,
-        theme: _theme(Brightness.light),
-        darkTheme: _theme(Brightness.dark),
-        themeMode: ThemeMode.system,
-        home: const _AuthGate(),
+      child: Consumer<AdminState>(
+        builder: (context, state, _) {
+          return MaterialApp(
+            title: 'Pixel Art Admin',
+            debugShowCheckedModeBanner: false,
+            theme: _theme(Brightness.light, state.flavor.brandColor),
+            darkTheme: _theme(Brightness.dark, state.flavor.brandColor),
+            themeMode: state.themeMode,
+            home: const _AuthGate(),
+          );
+        },
       ),
     );
   }
