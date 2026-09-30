@@ -1,7 +1,7 @@
 # Pixel Art Admin
 
 Standalone Flutter **web** admin panel for the pixel art app suite (Pixely,
-Divine Pixels, Anime Pixels, PixelCalm, Gem Art). Lives entirely outside the
+Divine Pixels, Anime Pixels, PixelCalm, Gem Art, Bible Pixels, Suit Stitch). Lives entirely outside the
 app repo — `pixel_art_app` is never modified by this project.
 
 Manages, **per flavor**, in Firestore (project `om108-5c015`):

@@ -57,9 +57,18 @@ const List<Flavor> kFlavors = [
     androidAppId: 'com.tenhead.biblepixels',
     brandColor: Color(0xFF1A3FA8),
   ),
+  Flavor(
+    id: 'stitch',
+    displayName: 'Suit Stitch',
+    androidAppId: 'com.tenhead.crossstitch',
+    brandColor: Color(0xFFC2185B),
+  ),
 ];
 
-Flavor flavorById(String id) => kFlavors.firstWhere((f) => f.id == id);
+Flavor flavorById(String id) => kFlavors.firstWhere(
+      (f) => f.id == id,
+      orElse: () => kFlavors.first,
+    );
 
 /// Remote Config key prefix. The original flavor predates the flavor system
 /// and kept its `pixelyart` prefix; every other flavor uses its own name.

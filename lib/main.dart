@@ -3,6 +3,8 @@ import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
+import 'package:shared_preferences/shared_preferences.dart';
+
 import 'firebase_options.dart';
 import 'screens/login_screen.dart';
 import 'screens/shell_screen.dart';
@@ -14,11 +16,13 @@ import 'state/admin_state.dart';
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   await Firebase.initializeApp(options: DefaultFirebaseOptions.currentPlatform);
-  runApp(const AdminApp());
+  final prefs = await SharedPreferences.getInstance();
+  runApp(AdminApp(prefs: prefs));
 }
 
 class AdminApp extends StatelessWidget {
-  const AdminApp({super.key});
+  final SharedPreferences? prefs;
+  const AdminApp({super.key, this.prefs});
 
   static ThemeData _theme(Brightness brightness, Color brandColor) {
     final scheme = ColorScheme.fromSeed(
@@ -102,7 +106,7 @@ class AdminApp extends StatelessWidget {
         Provider(create: (_) => AdminAuthService()),
         Provider(create: (_) => ConfigService()),
         Provider(create: (_) => CatalogService()),
-        ChangeNotifierProvider(create: (_) => AdminState()),
+        ChangeNotifierProvider(create: (_) => AdminState(prefs: prefs)),
       ],
       child: Consumer<AdminState>(
         builder: (context, state, _) {
