@@ -1,11 +1,11 @@
 {
-    "name": "pixel_art_admin",
-    "short_name": "pixel_art_admin",
+    "name": "Pixel Art Admin",
+    "short_name": "PixelArt Admin",
     "start_url": ".",
     "display": "standalone",
-    "background_color": "#0175C2",
-    "theme_color": "#0175C2",
-    "description": "A new Flutter project.",
+    "background_color": "#111318",
+    "theme_color": "#8A2BE2",
+    "description": "Pixel Art Admin Dashboard - Multi-flavor management console",
     "orientation": "portrait-primary",
     "prefer_related_applications": false,
     "icons": [

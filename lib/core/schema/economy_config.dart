@@ -46,6 +46,141 @@ class DiamondPackConfig {
   }
 }
 
+class PaywallConfig {
+  final String plus1DayProductId;
+  final String plusWeeklyProductId;
+  final String plusMonthlyProductId;
+  final String plusYearlyProductId;
+  final String removeAdsProductId;
+  final String lifetimeProductId;
+
+  final String plus1DayFallbackPrice;
+  final String plusWeeklyFallbackPrice;
+  final String plusMonthlyFallbackPrice;
+  final String plusYearlyFallbackPrice;
+  final String removeAdsFallbackPrice;
+  final String lifetimeFallbackPrice;
+
+  final String plus1DayOffer;
+  final String plusWeeklyOffer;
+  final String plusMonthlyOffer;
+  final String plusYearlyOffer;
+  final String removeAdsOffer;
+  final String defaultPlan;
+  final bool show1DayPlan;
+  final bool showWeeklyPlan;
+  final bool showMonthlyPlan;
+  final bool showYearlyPlan;
+  final bool showRemoveAdsPlan;
+  final bool showLifetimePlan;
+  final bool showUrgencyTimer;
+  final int urgencyDurationHours;
+  final String urgencyHeadline;
+
+  const PaywallConfig({
+    this.plus1DayProductId = 'pixel_art_plus_1day',
+    this.plusWeeklyProductId = 'pixel_art_plus_weekly',
+    this.plusMonthlyProductId = 'pixel_art_plus_monthly',
+    this.plusYearlyProductId = 'pixel_art_plus_yearly',
+    this.removeAdsProductId = 'pixel_art_remove_ads',
+    this.lifetimeProductId = 'pixel_art_pro',
+    this.plus1DayFallbackPrice = '\$0.99 / day',
+    this.plusWeeklyFallbackPrice = '\$2.99 / wk',
+    this.plusMonthlyFallbackPrice = '\$7.99 / mo',
+    this.plusYearlyFallbackPrice = '\$29.99 / yr',
+    this.removeAdsFallbackPrice = '\$4.99',
+    this.lifetimeFallbackPrice = '\$19.99',
+    this.plus1DayOffer = '24-Hour Pass',
+    this.plusWeeklyOffer = '7 Days Free Trial',
+    this.plusMonthlyOffer = 'Most Popular',
+    this.plusYearlyOffer = 'Save 65% Best Value',
+    this.removeAdsOffer = 'One-Time Purchase',
+    this.defaultPlan = 'yearly',
+    this.show1DayPlan = true,
+    this.showWeeklyPlan = true,
+    this.showMonthlyPlan = true,
+    this.showYearlyPlan = true,
+    this.showRemoveAdsPlan = true,
+    this.showLifetimePlan = true,
+    this.showUrgencyTimer = true,
+    this.urgencyDurationHours = 24,
+    this.urgencyHeadline = 'Special Welcome Offer • 65% OFF',
+  });
+
+  factory PaywallConfig.fromMap(Map<String, dynamic> map, {String flavorPrefix = 'pixelyart'}) {
+    final m = (map['paywall'] is Map<String, dynamic>)
+        ? map['paywall'] as Map<String, dynamic>
+        : map;
+
+    String g(String key, String fallback) {
+      final v = m[key] ?? map['${flavorPrefix}_$key'] ?? map['pixelyart_$key'];
+      return (v is String && v.isNotEmpty) ? v : fallback;
+    }
+
+    return PaywallConfig(
+      plus1DayProductId: g('plus_1day_product_id', 'pixel_art_plus_1day'),
+      plusWeeklyProductId: g('plus_weekly_product_id', 'pixel_art_plus_weekly'),
+      plusMonthlyProductId: g('plus_monthly_product_id', 'pixel_art_plus_monthly'),
+      plusYearlyProductId: g('plus_yearly_product_id', 'pixel_art_plus_yearly'),
+      removeAdsProductId: g('remove_ads_product_id', 'pixel_art_remove_ads'),
+      lifetimeProductId: g('pro_product_id', 'pixel_art_pro'),
+      plus1DayFallbackPrice: g('plus_1day_price', '\$0.99 / day'),
+      plusWeeklyFallbackPrice: g('plus_weekly_price', '\$2.99 / wk'),
+      plusMonthlyFallbackPrice: g('plus_monthly_price', '\$7.99 / mo'),
+      plusYearlyFallbackPrice: g('plus_yearly_price', '\$29.99 / yr'),
+      removeAdsFallbackPrice: g('remove_ads_price', '\$4.99'),
+      lifetimeFallbackPrice: g('lifetime_pro_price', '\$19.99'),
+      plus1DayOffer: g('plus_1day_offer', '24-Hour Pass'),
+      plusWeeklyOffer: g('plus_weekly_offer', '7 Days Free Trial'),
+      plusMonthlyOffer: g('plus_monthly_offer', 'Most Popular'),
+      plusYearlyOffer: g('plus_yearly_offer', 'Save 65% Best Value'),
+      removeAdsOffer: g('remove_ads_offer', 'One-Time Purchase'),
+      defaultPlan: g('default_plan', 'yearly'),
+      show1DayPlan: m['show_1day_plan'] as bool? ?? true,
+      showWeeklyPlan: m['show_weekly_plan'] as bool? ?? true,
+      showMonthlyPlan: m['show_monthly_plan'] as bool? ?? true,
+      showYearlyPlan: m['show_yearly_plan'] as bool? ?? true,
+      showRemoveAdsPlan: m['show_remove_ads_plan'] as bool? ?? true,
+      showLifetimePlan: m['show_lifetime_plan'] as bool? ?? true,
+      showUrgencyTimer: m['show_urgency_timer'] as bool? ?? true,
+      urgencyDurationHours: (m['urgency_duration_hours'] as num?)?.toInt() ?? 24,
+      urgencyHeadline: g('urgency_headline', 'Special Welcome Offer • 65% OFF'),
+    );
+  }
+
+  Map<String, dynamic> toMap() {
+    return {
+      'plus_1day_product_id': plus1DayProductId,
+      'plus_weekly_product_id': plusWeeklyProductId,
+      'plus_monthly_product_id': plusMonthlyProductId,
+      'plus_yearly_product_id': plusYearlyProductId,
+      'remove_ads_product_id': removeAdsProductId,
+      'pro_product_id': lifetimeProductId,
+      'plus_1day_price': plus1DayFallbackPrice,
+      'plus_weekly_price': plusWeeklyFallbackPrice,
+      'plus_monthly_price': plusMonthlyFallbackPrice,
+      'plus_yearly_price': plusYearlyFallbackPrice,
+      'remove_ads_price': removeAdsFallbackPrice,
+      'lifetime_pro_price': lifetimeFallbackPrice,
+      'plus_1day_offer': plus1DayOffer,
+      'plus_weekly_offer': plusWeeklyOffer,
+      'plus_monthly_offer': plusMonthlyOffer,
+      'plus_yearly_offer': plusYearlyOffer,
+      'remove_ads_offer': removeAdsOffer,
+      'default_plan': defaultPlan,
+      'show_1day_plan': show1DayPlan,
+      'show_weekly_plan': showWeeklyPlan,
+      'show_monthly_plan': showMonthlyPlan,
+      'show_yearly_plan': showYearlyPlan,
+      'show_remove_ads_plan': showRemoveAdsPlan,
+      'show_lifetime_plan': showLifetimePlan,
+      'show_urgency_timer': showUrgencyTimer,
+      'urgency_duration_hours': urgencyDurationHours,
+      'urgency_headline': urgencyHeadline,
+    };
+  }
+}
+
 /// Per-flavor economy tuning stored at `pixel_art/{flavor}/config/economy`.
 ///
 /// Every field is non-null: [EconomyConfig.defaults] mirrors the app's
@@ -88,6 +223,7 @@ class EconomyConfig {
 
   // Dynamic Diamond IAP Packs.
   final List<DiamondPackConfig> diamondPacks;
+  final PaywallConfig paywall;
 
   const EconomyConfig({
     required this.startingDiamonds,
@@ -113,6 +249,7 @@ class EconomyConfig {
     required this.milestone100Diamonds,
     this.isShopEnabled = true,
     this.diamondPacks = defaultDiamondPacks,
+    this.paywall = const PaywallConfig(),
   });
 
   static const List<DiamondPackConfig> defaultDiamondPacks = [
@@ -177,9 +314,10 @@ class EconomyConfig {
     milestone100Diamonds: 30,
     isShopEnabled: true,
     diamondPacks: defaultDiamondPacks,
+    paywall: PaywallConfig(),
   );
 
-  factory EconomyConfig.fromMap(Map<String, dynamic> map) {
+  factory EconomyConfig.fromMap(Map<String, dynamic> map, {String flavorPrefix = "pixelyart"}) {
     int f(String key, int fallback) {
       final v = (map[key] as num?)?.toInt();
       return (v == null || v < 0) ? fallback : v;
@@ -203,6 +341,8 @@ class EconomyConfig {
     final bool isShopEnabled = map['isShopEnabled'] as bool? ??
         map['shopEnabled'] as bool? ??
         d.isShopEnabled;
+
+    final paywall = PaywallConfig.fromMap(map, flavorPrefix: flavorPrefix);
 
     return EconomyConfig(
       startingDiamonds: f('startingDiamonds', d.startingDiamonds),
@@ -231,6 +371,7 @@ class EconomyConfig {
       milestone100Diamonds: f('milestone100Diamonds', d.milestone100Diamonds),
       isShopEnabled: isShopEnabled,
       diamondPacks: packs,
+      paywall: paywall,
     );
   }
 
@@ -259,6 +400,7 @@ class EconomyConfig {
       'milestone100Diamonds': milestone100Diamonds,
       'isShopEnabled': isShopEnabled,
       'diamondPacks': diamondPacks.map((p) => p.toMap()).toList(),
+      'paywall': paywall.toMap(),
     };
   }
 }

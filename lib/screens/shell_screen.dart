@@ -13,6 +13,7 @@ import 'daily_schedule_screen.dart';
 import 'dashboard_screen.dart';
 import 'economy_screen.dart';
 import 'notifications_screen.dart';
+import 'vip_subscription_screen.dart';
 
 class _NavSection {
   final String? header;
@@ -51,20 +52,21 @@ class _ShellScreenState extends State<ShellScreen> {
       header: 'MONETIZATION',
       items: [
         (index: 4, icon: Icons.ads_click_rounded, label: 'Ads Config', badge: ''),
-        (index: 5, icon: Icons.diamond_rounded, label: 'Economy & Shop', badge: ''),
+        (index: 5, icon: Icons.diamond_rounded, label: 'Diamond Shop', badge: ''),
+        (index: 6, icon: Icons.workspace_premium_rounded, label: 'VIP Pass & Subscription', badge: ''),
       ],
     ),
     _NavSection(
       header: 'COMMUNICATION',
       items: [
-        (index: 6, icon: Icons.campaign_rounded, label: 'Announcements', badge: ''),
-        (index: 7, icon: Icons.notifications_active_rounded, label: 'Push Alerts', badge: ''),
+        (index: 7, icon: Icons.campaign_rounded, label: 'Announcements', badge: ''),
+        (index: 8, icon: Icons.notifications_active_rounded, label: 'Push Alerts', badge: ''),
       ],
     ),
     _NavSection(
       header: 'SYSTEM',
       items: [
-        (index: 8, icon: Icons.tune_rounded, label: 'App Config', badge: ''),
+        (index: 9, icon: Icons.tune_rounded, label: 'App Config', badge: ''),
       ],
     ),
   ];
@@ -96,8 +98,9 @@ class _ShellScreenState extends State<ShellScreen> {
         3 => const DailyScheduleScreen(),
         4 => const AdsConfigScreen(),
         5 => const EconomyScreen(),
-        6 => const AnnouncementScreen(),
-        7 => const NotificationsScreen(),
+        6 => const VipSubscriptionScreen(),
+        7 => const AnnouncementScreen(),
+        8 => const NotificationsScreen(),
         _ => const AppConfigScreen(),
       },
     );

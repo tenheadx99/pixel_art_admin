@@ -37,14 +37,35 @@ class ConfigService {
   Future<EconomyConfig> loadEconomy(String flavorId) async {
     final snap =
         await _db.doc(FirestorePaths.economyConfigDoc(flavorId)).get();
-    return EconomyConfig.fromMap(snap.data() ?? const {});
+    return EconomyConfig.fromMap(snap.data() ?? const {}, flavorPrefix: flavorId == "original" ? "pixelyart" : flavorId);
   }
 
   Future<void> saveEconomy(String flavorId, EconomyConfig config) {
     return _db.doc(FirestorePaths.economyConfigDoc(flavorId)).set({
       ...config.toMap(),
       'updatedAt': FieldValue.serverTimestamp(),
-    });
+    }, SetOptions(merge: true));
+  }
+
+  Future<void> saveDiamondShop(
+    String flavorId, {
+    required bool isShopEnabled,
+    required Map<String, dynamic> economyFields,
+    required List<DiamondPackConfig> diamondPacks,
+  }) {
+    return _db.doc(FirestorePaths.economyConfigDoc(flavorId)).set({
+      'isShopEnabled': isShopEnabled,
+      ...economyFields,
+      'diamondPacks': diamondPacks.map((p) => p.toMap()).toList(),
+      'updatedAt': FieldValue.serverTimestamp(),
+    }, SetOptions(merge: true));
+  }
+
+  Future<void> savePaywall(String flavorId, PaywallConfig paywall) {
+    return _db.doc(FirestorePaths.economyConfigDoc(flavorId)).set({
+      'paywall': paywall.toMap(),
+      'updatedAt': FieldValue.serverTimestamp(),
+    }, SetOptions(merge: true));
   }
 
   Future<AnnouncementConfig> loadAnnouncement(String flavorId) async {
