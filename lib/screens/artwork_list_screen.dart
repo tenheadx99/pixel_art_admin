@@ -808,47 +808,120 @@ class _ArtworkListScreenState extends State<ArtworkListScreen> {
               ),
               if (!_reorderMode) ...[
                 const SizedBox(height: 12),
-                // Search bar and Category filter row
-                Row(
-                  children: [
-                    Expanded(
-                      child: TextField(
-                        controller: _searchController,
-                        decoration: InputDecoration(
-                          hintText: 'Search by artwork name or ID...',
-                          prefixIcon: const Icon(Icons.search_rounded),
-                          suffixIcon: _searchQuery.isEmpty
-                              ? null
-                              : IconButton(
-                                  tooltip: 'Clear search',
-                                  icon: const Icon(Icons.close_rounded),
-                                  onPressed: () {
-                                    _searchDebounce?.cancel();
-                                    _searchController.clear();
-                                    setState(() => _searchQuery = '');
-                                  },
+                // Search bar and Category filter row - responsive
+                isMobile
+                    ? Column(
+                        children: [
+                          TextField(
+                            controller: _searchController,
+                            decoration: InputDecoration(
+                              hintText: 'Search by name or ID...',
+                              prefixIcon: const Icon(Icons.search_rounded),
+                              suffixIcon: _searchQuery.isEmpty
+                                  ? null
+                                  : IconButton(
+                                      tooltip: 'Clear search',
+                                      icon: const Icon(Icons.close_rounded),
+                                      onPressed: () {
+                                        _searchDebounce?.cancel();
+                                        _searchController.clear();
+                                        setState(() => _searchQuery = '');
+                                      },
+                                    ),
+                              isDense: true,
+                              contentPadding: const EdgeInsets.symmetric(
+                                  horizontal: 12, vertical: 10),
+                              border: OutlineInputBorder(
+                                  borderRadius: BorderRadius.circular(8)),
+                            ),
+                            onChanged: _onSearchChanged,
+                          ),
+                          const SizedBox(height: 8),
+                          Row(
+                            children: [
+                              const Text('Category: ',
+                                  style: TextStyle(
+                                      fontSize: 12,
+                                      fontWeight: FontWeight.w600)),
+                              const SizedBox(width: 6),
+                              Expanded(
+                                child: Container(
+                                  padding: const EdgeInsets.symmetric(
+                                      horizontal: 10),
+                                  decoration: BoxDecoration(
+                                    border: Border.all(
+                                        color: Theme.of(context)
+                                            .colorScheme
+                                            .outlineVariant),
+                                    borderRadius: BorderRadius.circular(8),
+                                  ),
+                                  child: DropdownButtonHideUnderline(
+                                    child: DropdownButton<String>(
+                                      isExpanded: true,
+                                      value: _categoryFilter,
+                                      items: [
+                                        for (final c in categories)
+                                          DropdownMenuItem(
+                                            value: c,
+                                            child: Text(
+                                              c,
+                                              overflow: TextOverflow.ellipsis,
+                                              style: const TextStyle(
+                                                  fontSize: 13),
+                                            ),
+                                          ),
+                                      ],
+                                      onChanged: (c) => setState(
+                                          () => _categoryFilter = c ?? 'All'),
+                                    ),
+                                  ),
                                 ),
-                          isDense: true,
-                          contentPadding: const EdgeInsets.symmetric(
-                              horizontal: 12, vertical: 10),
-                          border: OutlineInputBorder(
-                              borderRadius: BorderRadius.circular(8)),
-                        ),
-                        onChanged: _onSearchChanged,
+                              ),
+                            ],
+                          ),
+                        ],
+                      )
+                    : Row(
+                        children: [
+                          Expanded(
+                            child: TextField(
+                              controller: _searchController,
+                              decoration: InputDecoration(
+                                hintText: 'Search by artwork name or ID...',
+                                prefixIcon: const Icon(Icons.search_rounded),
+                                suffixIcon: _searchQuery.isEmpty
+                                    ? null
+                                    : IconButton(
+                                        tooltip: 'Clear search',
+                                        icon: const Icon(Icons.close_rounded),
+                                        onPressed: () {
+                                          _searchDebounce?.cancel();
+                                          _searchController.clear();
+                                          setState(() => _searchQuery = '');
+                                        },
+                                      ),
+                                isDense: true,
+                                contentPadding: const EdgeInsets.symmetric(
+                                    horizontal: 12, vertical: 10),
+                                border: OutlineInputBorder(
+                                    borderRadius: BorderRadius.circular(8)),
+                              ),
+                              onChanged: _onSearchChanged,
+                            ),
+                          ),
+                          const SizedBox(width: 12),
+                          DropdownButton<String>(
+                            value: _categoryFilter,
+                            items: [
+                              for (final c in categories)
+                                DropdownMenuItem(
+                                    value: c, child: Text('Category: $c')),
+                            ],
+                            onChanged: (c) =>
+                                setState(() => _categoryFilter = c ?? 'All'),
+                          ),
+                        ],
                       ),
-                    ),
-                    const SizedBox(width: 12),
-                    DropdownButton<String>(
-                      value: _categoryFilter,
-                      items: [
-                        for (final c in categories)
-                          DropdownMenuItem(value: c, child: Text('Category: $c')),
-                      ],
-                      onChanged: (c) =>
-                          setState(() => _categoryFilter = c ?? 'All'),
-                    ),
-                  ],
-                ),
                 const SizedBox(height: 8),
                 // Status Filter Chips
                 SingleChildScrollView(
@@ -893,75 +966,188 @@ class _ArtworkListScreenState extends State<ArtworkListScreen> {
         if (_batchMode) ...[
           Container(
             color: Theme.of(context).colorScheme.primaryContainer,
-            padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 8),
-            child: Row(
-              children: [
-                Text(
-                  _selectedArtIds.isEmpty
-                      ? 'Tap checkboxes to select'
-                      : '${_selectedArtIds.length} Selected',
-                  style: const TextStyle(fontWeight: FontWeight.bold),
-                ),
-                const SizedBox(width: 8),
-                TextButton(
-                  onPressed: _busy
-                      ? null
-                      : () => setState(() {
-                            if (_selectedArtIds.length == visible.length) {
-                              _selectedArtIds.clear();
-                            } else {
-                              _selectedArtIds
-                                ..clear()
-                                ..addAll(visible.map((e) => e.art.id));
-                            }
-                          }),
-                  child: Text(
-                    _selectedArtIds.length == visible.length &&
-                            visible.isNotEmpty
-                        ? 'Clear selection'
-                        : 'Select all (${visible.length})',
-                  ),
-                ),
-                const Spacer(),
-                Wrap(
-                  spacing: 8,
-                  children: [
-                    OutlinedButton.icon(
-                      icon: const Icon(Icons.visibility_off_rounded, size: 16),
-                      label: const Text('Bulk Hide'),
-                      onPressed: _selectedArtIds.isEmpty || _busy
-                          ? null
-                          : () => _bulkHide(true),
-                    ),
-                    OutlinedButton.icon(
-                      icon: const Icon(Icons.visibility_rounded, size: 16),
-                      label: const Text('Bulk Show'),
-                      onPressed: _selectedArtIds.isEmpty || _busy
-                          ? null
-                          : () => _bulkHide(false),
-                    ),
-                    OutlinedButton.icon(
-                      icon: const Icon(Icons.workspace_premium_rounded,
-                          size: 16, color: Colors.amber),
-                      label: const Text('Make Premium'),
-                      onPressed: _selectedArtIds.isEmpty || _busy
-                          ? null
-                          : () => _bulkSetPremium(true),
-                    ),
-                    FilledButton.icon(
-                      style: FilledButton.styleFrom(
-                        backgroundColor: Theme.of(context).colorScheme.error,
+            padding: EdgeInsets.symmetric(
+                horizontal: isMobile ? 12 : 24, vertical: 8),
+            child: isMobile
+                ? Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: [
+                          Text(
+                            _selectedArtIds.isEmpty
+                                ? 'Tap checkboxes to select'
+                                : '${_selectedArtIds.length} Selected',
+                            style: const TextStyle(
+                                fontWeight: FontWeight.bold, fontSize: 13),
+                          ),
+                          TextButton(
+                            style: TextButton.styleFrom(
+                              visualDensity: VisualDensity.compact,
+                              padding: const EdgeInsets.symmetric(horizontal: 8),
+                            ),
+                            onPressed: _busy
+                                ? null
+                                : () => setState(() {
+                                      if (_selectedArtIds.length ==
+                                          visible.length) {
+                                        _selectedArtIds.clear();
+                                      } else {
+                                        _selectedArtIds
+                                          ..clear()
+                                          ..addAll(
+                                              visible.map((e) => e.art.id));
+                                      }
+                                    }),
+                            child: Text(
+                              _selectedArtIds.length == visible.length &&
+                                      visible.isNotEmpty
+                                  ? 'Clear all'
+                                  : 'Select all (${visible.length})',
+                              style: const TextStyle(fontSize: 12),
+                            ),
+                          ),
+                        ],
                       ),
-                      icon: const Icon(Icons.delete_outline_rounded, size: 16),
-                      label: const Text('Delete Remote'),
-                      onPressed: _selectedArtIds.isEmpty || _busy
-                          ? null
-                          : _bulkDeleteRemote,
-                    ),
-                  ],
-                ),
-              ],
-            ),
+                      const SizedBox(height: 6),
+                      SingleChildScrollView(
+                        scrollDirection: Axis.horizontal,
+                        child: Row(
+                          children: [
+                            OutlinedButton.icon(
+                              style: OutlinedButton.styleFrom(
+                                visualDensity: VisualDensity.compact,
+                                padding: const EdgeInsets.symmetric(horizontal: 10),
+                              ),
+                              icon: const Icon(Icons.visibility_off_rounded,
+                                  size: 14),
+                              label: const Text('Hide', style: TextStyle(fontSize: 11)),
+                              onPressed: _selectedArtIds.isEmpty || _busy
+                                  ? null
+                                  : () => _bulkHide(true),
+                            ),
+                            const SizedBox(width: 6),
+                            OutlinedButton.icon(
+                              style: OutlinedButton.styleFrom(
+                                visualDensity: VisualDensity.compact,
+                                padding: const EdgeInsets.symmetric(horizontal: 10),
+                              ),
+                              icon: const Icon(Icons.visibility_rounded,
+                                  size: 14),
+                              label: const Text('Show', style: TextStyle(fontSize: 11)),
+                              onPressed: _selectedArtIds.isEmpty || _busy
+                                  ? null
+                                  : () => _bulkHide(false),
+                            ),
+                            const SizedBox(width: 6),
+                            OutlinedButton.icon(
+                              style: OutlinedButton.styleFrom(
+                                visualDensity: VisualDensity.compact,
+                                padding: const EdgeInsets.symmetric(horizontal: 10),
+                              ),
+                              icon: const Icon(Icons.workspace_premium_rounded,
+                                  size: 14, color: Colors.amber),
+                              label: const Text('Premium', style: TextStyle(fontSize: 11)),
+                              onPressed: _selectedArtIds.isEmpty || _busy
+                                  ? null
+                                  : () => _bulkSetPremium(true),
+                            ),
+                            const SizedBox(width: 6),
+                            FilledButton.icon(
+                              style: FilledButton.styleFrom(
+                                backgroundColor:
+                                    Theme.of(context).colorScheme.error,
+                                visualDensity: VisualDensity.compact,
+                                padding: const EdgeInsets.symmetric(horizontal: 10),
+                              ),
+                              icon: const Icon(Icons.delete_outline_rounded,
+                                  size: 14),
+                              label: const Text('Delete Remote',
+                                  style: TextStyle(fontSize: 11)),
+                              onPressed: _selectedArtIds.isEmpty || _busy
+                                  ? null
+                                  : _bulkDeleteRemote,
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
+                  )
+                : Row(
+                    children: [
+                      Text(
+                        _selectedArtIds.isEmpty
+                            ? 'Tap checkboxes to select'
+                            : '${_selectedArtIds.length} Selected',
+                        style: const TextStyle(fontWeight: FontWeight.bold),
+                      ),
+                      const SizedBox(width: 8),
+                      TextButton(
+                        onPressed: _busy
+                            ? null
+                            : () => setState(() {
+                                  if (_selectedArtIds.length ==
+                                      visible.length) {
+                                    _selectedArtIds.clear();
+                                  } else {
+                                    _selectedArtIds
+                                      ..clear()
+                                      ..addAll(
+                                          visible.map((e) => e.art.id));
+                                  }
+                                }),
+                        child: Text(
+                          _selectedArtIds.length == visible.length &&
+                                  visible.isNotEmpty
+                              ? 'Clear selection'
+                              : 'Select all (${visible.length})',
+                        ),
+                      ),
+                      const Spacer(),
+                      Wrap(
+                        spacing: 8,
+                        children: [
+                          OutlinedButton.icon(
+                            icon: const Icon(Icons.visibility_off_rounded,
+                                size: 16),
+                            label: const Text('Bulk Hide'),
+                            onPressed: _selectedArtIds.isEmpty || _busy
+                                ? null
+                                : () => _bulkHide(true),
+                          ),
+                          OutlinedButton.icon(
+                            icon: const Icon(Icons.visibility_rounded,
+                                size: 16),
+                            label: const Text('Bulk Show'),
+                            onPressed: _selectedArtIds.isEmpty || _busy
+                                ? null
+                                : () => _bulkHide(false),
+                          ),
+                          OutlinedButton.icon(
+                            icon: const Icon(Icons.workspace_premium_rounded,
+                                size: 16, color: Colors.amber),
+                            label: const Text('Make Premium'),
+                            onPressed: _selectedArtIds.isEmpty || _busy
+                                ? null
+                                : () => _bulkSetPremium(true),
+                          ),
+                          FilledButton.icon(
+                            style: FilledButton.styleFrom(
+                              backgroundColor:
+                                  Theme.of(context).colorScheme.error,
+                            ),
+                            icon: const Icon(Icons.delete_outline_rounded,
+                                size: 16),
+                            label: const Text('Delete Remote'),
+                            onPressed: _selectedArtIds.isEmpty || _busy
+                                ? null
+                                : _bulkDeleteRemote,
+                          ),
+                        ],
+                      ),
+                    ],
+                  ),
           ),
         ],
         if (_reorderMode)
@@ -1239,12 +1425,16 @@ class _ArtworkListScreenState extends State<ArtworkListScreen> {
                 children: [
                   IconButton(
                     visualDensity: VisualDensity.compact,
+                    padding: EdgeInsets.zero,
+                    constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
                     tooltip: 'Edit details',
                     icon: const Icon(Icons.edit_rounded, size: 16),
                     onPressed: () => _openEditor(entry, gemStyle),
                   ),
                   IconButton(
                     visualDensity: VisualDensity.compact,
+                    padding: EdgeInsets.zero,
+                    constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
                     tooltip: entry.hidden || isDraft ? 'Show' : 'Hide',
                     icon: Icon(
                       entry.hidden || isDraft
@@ -1256,6 +1446,8 @@ class _ArtworkListScreenState extends State<ArtworkListScreen> {
                   ),
                   IconButton(
                     visualDensity: VisualDensity.compact,
+                    padding: EdgeInsets.zero,
+                    constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
                     tooltip: entry.isPremium ? 'Make Free' : 'Make Premium',
                     icon: Icon(
                       Icons.workspace_premium_rounded,
@@ -1266,6 +1458,8 @@ class _ArtworkListScreenState extends State<ArtworkListScreen> {
                   ),
                   IconButton(
                     visualDensity: VisualDensity.compact,
+                    padding: EdgeInsets.zero,
+                    constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
                     tooltip: '${art.unlockDiamondCost} 💎',
                     icon: const Icon(Icons.diamond_rounded, size: 16, color: Colors.amber),
                     onPressed: () => _editDiamondCost(entry),

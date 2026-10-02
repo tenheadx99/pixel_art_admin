@@ -625,33 +625,56 @@ class _ArtworkCreatorScreenState extends State<ArtworkCreatorScreen> {
 
   Widget _conversionSection(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
+    final isMobile = MediaQuery.of(context).size.width < 600;
     return _sectionCard(
       context,
       icon: Icons.tune_rounded,
       title: 'Conversion settings',
       children: [
-        Row(
-          children: [
-            Text('Aspect', style: Theme.of(context).textTheme.labelMedium),
-            const SizedBox(width: 12),
-            Expanded(
-              child: SegmentedButton<_ArtAspect>(
-                segments: [
-                  for (final a in _ArtAspect.values)
-                    ButtonSegment(value: a, label: Text(a.label)),
-                ],
-                selected: {_aspect},
-                onSelectionChanged: (s) {
-                  setState(() {
-                    _aspect = s.first;
-                    _fixSplitLayout();
-                  });
-                  _scheduleConvert();
-                },
-              ),
+        if (isMobile) ...[
+          Text('Aspect', style: Theme.of(context).textTheme.labelMedium),
+          const SizedBox(height: 6),
+          SizedBox(
+            width: double.infinity,
+            child: SegmentedButton<_ArtAspect>(
+              segments: [
+                for (final a in _ArtAspect.values)
+                  ButtonSegment(value: a, label: Text(a.label)),
+              ],
+              selected: {_aspect},
+              onSelectionChanged: (s) {
+                setState(() {
+                  _aspect = s.first;
+                  _fixSplitLayout();
+                });
+                _scheduleConvert();
+              },
             ),
-          ],
-        ),
+          ),
+        ] else ...[
+          Row(
+            children: [
+              Text('Aspect', style: Theme.of(context).textTheme.labelMedium),
+              const SizedBox(width: 12),
+              Expanded(
+                child: SegmentedButton<_ArtAspect>(
+                  segments: [
+                    for (final a in _ArtAspect.values)
+                      ButtonSegment(value: a, label: Text(a.label)),
+                  ],
+                  selected: {_aspect},
+                  onSelectionChanged: (s) {
+                    setState(() {
+                      _aspect = s.first;
+                      _fixSplitLayout();
+                    });
+                    _scheduleConvert();
+                  },
+                ),
+              ),
+            ],
+          ),
+        ],
         const SizedBox(height: 8),
         SwitchListTile(
           contentPadding: EdgeInsets.zero,
@@ -845,6 +868,7 @@ class _ArtworkCreatorScreenState extends State<ArtworkCreatorScreen> {
 
   Widget _publishSection(BuildContext context, {required bool showButtons}) {
     final flavor = context.watch<AdminState>().flavor;
+    final isMobile = MediaQuery.of(context).size.width < 600;
     return _sectionCard(
       context,
       icon: Icons.rocket_launch_rounded,
@@ -860,24 +884,42 @@ class _ArtworkCreatorScreenState extends State<ArtworkCreatorScreen> {
           ),
         ),
         const SizedBox(height: 14),
-        Row(
-          children: [
-            const Text('Difficulty'),
-            const SizedBox(width: 12),
-            Expanded(
-              child: SegmentedButton<int>(
-                segments: const [
-                  ButtonSegment(value: 1, label: Text('Easy')),
-                  ButtonSegment(value: 2, label: Text('Medium')),
-                  ButtonSegment(value: 3, label: Text('Hard')),
-                ],
-                selected: {_difficulty},
-                onSelectionChanged: (s) =>
-                    setState(() => _difficulty = s.first),
-              ),
+        if (isMobile) ...[
+          Text('Difficulty', style: Theme.of(context).textTheme.labelMedium),
+          const SizedBox(height: 6),
+          SizedBox(
+            width: double.infinity,
+            child: SegmentedButton<int>(
+              segments: const [
+                ButtonSegment(value: 1, label: Text('Easy')),
+                ButtonSegment(value: 2, label: Text('Medium')),
+                ButtonSegment(value: 3, label: Text('Hard')),
+              ],
+              selected: {_difficulty},
+              onSelectionChanged: (s) =>
+                  setState(() => _difficulty = s.first),
             ),
-          ],
-        ),
+          ),
+        ] else ...[
+          Row(
+            children: [
+              const Text('Difficulty'),
+              const SizedBox(width: 12),
+              Expanded(
+                child: SegmentedButton<int>(
+                  segments: const [
+                    ButtonSegment(value: 1, label: Text('Easy')),
+                    ButtonSegment(value: 2, label: Text('Medium')),
+                    ButtonSegment(value: 3, label: Text('Hard')),
+                  ],
+                  selected: {_difficulty},
+                  onSelectionChanged: (s) =>
+                      setState(() => _difficulty = s.first),
+                ),
+              ),
+            ],
+          ),
+        ],
         SwitchListTile(
           contentPadding: EdgeInsets.zero,
           title: const Text('Premium artwork'),
@@ -1026,56 +1068,105 @@ class _ArtworkCreatorScreenState extends State<ArtworkCreatorScreen> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Row(
-              children: [
-                Icon(Icons.visibility_rounded,
-                    size: 18, color: scheme.primary),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: Text(
-                    'Live preview',
-                    style: Theme.of(context)
-                        .textTheme
-                        .titleSmall
-                        ?.copyWith(fontWeight: FontWeight.w700),
+            if (isMobile) ...[
+              Row(
+                children: [
+                  Icon(Icons.visibility_rounded,
+                      size: 18, color: scheme.primary),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      'Live preview',
+                      style: Theme.of(context)
+                          .textTheme
+                          .titleSmall
+                          ?.copyWith(fontWeight: FontWeight.w700),
+                    ),
                   ),
-                ),
-                if (_current != null) ...[
-                  SegmentedButton<int>(
+                  if (_converting)
+                    const SizedBox(
+                      width: 16,
+                      height: 16,
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    ),
+                ],
+              ),
+              if (_current != null) ...[
+                const SizedBox(height: 10),
+                SizedBox(
+                  width: double.infinity,
+                  child: SegmentedButton<int>(
                     style: const ButtonStyle(
                         visualDensity: VisualDensity.compact),
-                    segments: [
-                      const ButtonSegment(
+                    segments: const [
+                      ButtonSegment(
                         value: 0,
                         label: Text('Pixel Art'),
                         icon: Icon(Icons.grid_on_rounded, size: 14),
                       ),
-                      const ButtonSegment(
+                      ButtonSegment(
                         value: 1,
                         label: Text('Reference'),
                         icon: Icon(Icons.image_outlined, size: 14),
                       ),
-                      if (!isMobile)
-                        const ButtonSegment(
+                    ],
+                    selected: {_previewTab == 2 ? 0 : _previewTab},
+                    onSelectionChanged: (s) =>
+                        setState(() => _previewTab = s.first),
+                  ),
+                ),
+              ],
+            ] else ...[
+              Row(
+                children: [
+                  Icon(Icons.visibility_rounded,
+                      size: 18, color: scheme.primary),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      'Live preview',
+                      style: Theme.of(context)
+                          .textTheme
+                          .titleSmall
+                          ?.copyWith(fontWeight: FontWeight.w700),
+                    ),
+                  ),
+                  if (_current != null) ...[
+                    SegmentedButton<int>(
+                      style: const ButtonStyle(
+                          visualDensity: VisualDensity.compact),
+                      segments: const [
+                        ButtonSegment(
+                          value: 0,
+                          label: Text('Pixel Art'),
+                          icon: Icon(Icons.grid_on_rounded, size: 14),
+                        ),
+                        ButtonSegment(
+                          value: 1,
+                          label: Text('Reference'),
+                          icon: Icon(Icons.image_outlined, size: 14),
+                        ),
+                        ButtonSegment(
                           value: 2,
                           label: Text('Side by Side'),
                           icon: Icon(Icons.compare_arrows_rounded, size: 14),
                         ),
-                    ],
-                    selected: {_previewTab == 2 && isMobile ? 0 : _previewTab},
-                    onSelectionChanged: (s) =>
-                        setState(() => _previewTab = s.first),
-                  ),
-                  const SizedBox(width: 8),
+                      ],
+                      selected: {_previewTab},
+                      onSelectionChanged: (s) =>
+                          setState(() => _previewTab = s.first),
+                    ),
+                    const SizedBox(width: 8),
+                  ],
+                  if (_converting)
+                    const SizedBox(
+                      width: 16,
+                      height: 16,
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    ),
                 ],
-                if (_converting)
-                  const SizedBox(
-                    width: 16,
-                    height: 16,
-                    child: CircularProgressIndicator(strokeWidth: 2),
-                  ),
-              ],
-            ),
+              ),
+            ],
             const SizedBox(height: 12),
             if (preview == null)
               _previewPlaceholder(context, isMobile: isMobile)

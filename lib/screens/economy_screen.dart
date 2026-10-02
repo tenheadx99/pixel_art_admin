@@ -417,14 +417,14 @@ class _EconomyScreenState extends State<EconomyScreen>
             labelColor: flavor.brandColor,
             unselectedLabelColor: theme.colorScheme.onSurfaceVariant,
             dividerColor: Colors.transparent,
-            tabs: const [
+            tabs: [
               Tab(
-                icon: Icon(Icons.diamond_outlined, size: 18),
-                text: 'Diamond IAP Packs & Bundles',
+                icon: const Icon(Icons.diamond_outlined, size: 18),
+                text: isMobile ? 'Diamond Packs' : 'Diamond IAP Packs & Bundles',
               ),
               Tab(
-                icon: Icon(Icons.tune_rounded, size: 18),
-                text: 'Economy & Balancing Values',
+                icon: const Icon(Icons.tune_rounded, size: 18),
+                text: isMobile ? 'Economy Values' : 'Economy & Balancing Values',
               ),
             ],
           ),
@@ -443,49 +443,86 @@ class _EconomyScreenState extends State<EconomyScreen>
           },
         ),
 
-        const SizedBox(height: 32),
+        const SizedBox(height: 28),
 
-        // Bottom Action Bar
+        // Bottom Action Bar - fully responsive for mobile
         Card(
           elevation: 2,
           shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
           child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 14),
-            child: Row(
-              children: [
-                FilledButton.icon(
-                  onPressed: _saving ? null : _save,
-                  icon: _saving
-                      ? const SizedBox(
-                          width: 16,
-                          height: 16,
-                          child: CircularProgressIndicator(
-                            strokeWidth: 2,
-                            color: Colors.white,
-                          ),
-                        )
-                      : const Icon(Icons.save_rounded),
-                  label: Text(_saving ? 'Saving...' : 'Save Diamond Shop Changes'),
-                  style: FilledButton.styleFrom(
-                    padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
-                  ),
-                ),
-                const SizedBox(width: 12),
-                OutlinedButton.icon(
-                  onPressed: _resetDefaults,
-                  icon: const Icon(Icons.restore_rounded),
-                  label: const Text('Reset Defaults'),
-                ),
-                const Spacer(),
-                if (!isMobile)
-                  Text(
-                    'Values apply to remote-config clients upon launch',
-                    style: theme.textTheme.bodySmall?.copyWith(
-                      color: theme.colorScheme.outline,
-                    ),
-                  ),
-              ],
+            padding: EdgeInsets.symmetric(
+              horizontal: isMobile ? 14 : 20,
+              vertical: isMobile ? 12 : 14,
             ),
+            child: isMobile
+                ? Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      FilledButton.icon(
+                        onPressed: _saving ? null : _save,
+                        icon: _saving
+                            ? const SizedBox(
+                                width: 16,
+                                height: 16,
+                                child: CircularProgressIndicator(
+                                  strokeWidth: 2,
+                                  color: Colors.white,
+                                ),
+                              )
+                            : const Icon(Icons.save_rounded, size: 18),
+                        label: Text(_saving ? 'Saving...' : 'Save Diamond Shop'),
+                        style: FilledButton.styleFrom(
+                          padding: const EdgeInsets.symmetric(vertical: 12),
+                        ),
+                      ),
+                      const SizedBox(height: 8),
+                      OutlinedButton.icon(
+                        onPressed: _resetDefaults,
+                        icon: const Icon(Icons.restore_rounded, size: 18),
+                        label: const Text('Reset Defaults'),
+                        style: OutlinedButton.styleFrom(
+                          padding: const EdgeInsets.symmetric(vertical: 11),
+                        ),
+                      ),
+                    ],
+                  )
+                : Row(
+                    children: [
+                      FilledButton.icon(
+                        onPressed: _saving ? null : _save,
+                        icon: _saving
+                            ? const SizedBox(
+                                width: 16,
+                                height: 16,
+                                child: CircularProgressIndicator(
+                                  strokeWidth: 2,
+                                  color: Colors.white,
+                                ),
+                              )
+                            : const Icon(Icons.save_rounded),
+                        label: Text(_saving
+                            ? 'Saving...'
+                            : 'Save Diamond Shop Changes'),
+                        style: FilledButton.styleFrom(
+                          padding: const EdgeInsets.symmetric(
+                              horizontal: 20, vertical: 12),
+                        ),
+                      ),
+                      const SizedBox(width: 12),
+                      OutlinedButton.icon(
+                        onPressed: _resetDefaults,
+                        icon: const Icon(Icons.restore_rounded),
+                        label: const Text('Reset Defaults'),
+                      ),
+                      const Spacer(),
+                      Text(
+                        'Values apply to remote-config clients upon launch',
+                        style: theme.textTheme.bodySmall?.copyWith(
+                          color: theme.colorScheme.outline,
+                        ),
+                      ),
+                    ],
+                  ),
           ),
         ),
         const SizedBox(height: 30),
@@ -500,33 +537,65 @@ class _EconomyScreenState extends State<EconomyScreen>
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Row(
-          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-          children: [
-            Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  'Consumable Diamond IAP Packs (${_packControllers.length})',
-                  style: theme.textTheme.titleMedium?.copyWith(
-                    fontWeight: FontWeight.bold,
+        isMobile
+            ? Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      Text(
+                        'Diamond Packs (${_packControllers.length})',
+                        style: theme.textTheme.titleMedium?.copyWith(
+                          fontWeight: FontWeight.bold,
+                        ),
+                      ),
+                      FilledButton.tonalIcon(
+                        onPressed: _addDiamondPack,
+                        icon: const Icon(Icons.add_rounded, size: 18),
+                        label: const Text('Add Pack'),
+                      ),
+                    ],
                   ),
-                ),
-                Text(
-                  'Products displayed in the Diamond Shop with Play Store IDs, bonuses, and badges.',
-                  style: theme.textTheme.bodySmall?.copyWith(
-                    color: theme.colorScheme.onSurfaceVariant,
+                  const SizedBox(height: 4),
+                  Text(
+                    'Products displayed in the Diamond Shop with Play Store IDs and bonuses.',
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      color: theme.colorScheme.onSurfaceVariant,
+                    ),
                   ),
-                ),
-              ],
-            ),
-            FilledButton.tonalIcon(
-              onPressed: _addDiamondPack,
-              icon: const Icon(Icons.add_rounded, size: 18),
-              label: const Text('Add Pack'),
-            ),
-          ],
-        ),
+                ],
+              )
+            : Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          'Consumable Diamond IAP Packs (${_packControllers.length})',
+                          style: theme.textTheme.titleMedium?.copyWith(
+                            fontWeight: FontWeight.bold,
+                          ),
+                        ),
+                        Text(
+                          'Products displayed in the Diamond Shop with Play Store IDs, bonuses, and badges.',
+                          style: theme.textTheme.bodySmall?.copyWith(
+                            color: theme.colorScheme.onSurfaceVariant,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  FilledButton.tonalIcon(
+                    onPressed: _addDiamondPack,
+                    icon: const Icon(Icons.add_rounded, size: 18),
+                    label: const Text('Add Pack'),
+                  ),
+                ],
+              ),
         const SizedBox(height: 14),
         for (int i = 0; i < _packControllers.length; i++) ...[
           _buildPackCard(i, isMobile),
@@ -583,88 +652,170 @@ class _EconomyScreenState extends State<EconomyScreen>
           // Pack Header
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-            child: Row(
-              children: [
-                CircleAvatar(
-                  radius: 14,
-                  backgroundColor: theme.colorScheme.primaryContainer,
-                  child: Text(
-                    '#${i + 1}',
-                    style: TextStyle(
-                      fontSize: 11,
-                      fontWeight: FontWeight.bold,
-                      color: theme.colorScheme.onPrimaryContainer,
-                    ),
-                  ),
-                ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: Row(
+            child: isMobile
+                ? Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Text(
-                        pc.title.text.trim().isNotEmpty
-                            ? pc.title.text.trim()
-                            : 'Pack #${i + 1}',
-                        style: theme.textTheme.titleMedium?.copyWith(
-                          fontWeight: FontWeight.bold,
-                        ),
-                      ),
-                      if (pc.isFeatured) ...[
-                        const SizedBox(width: 8),
-                        Container(
-                          padding: const EdgeInsets.symmetric(
-                              horizontal: 8, vertical: 2),
-                          decoration: BoxDecoration(
-                            color: Colors.amber.withValues(alpha: 0.2),
-                            borderRadius: BorderRadius.circular(6),
-                            border: Border.all(
-                                color: Colors.amber.withValues(alpha: 0.5)),
+                      Row(
+                        children: [
+                          CircleAvatar(
+                            radius: 13,
+                            backgroundColor: theme.colorScheme.primaryContainer,
+                            child: Text(
+                              '#${i + 1}',
+                              style: TextStyle(
+                                fontSize: 11,
+                                fontWeight: FontWeight.bold,
+                                color: theme.colorScheme.onPrimaryContainer,
+                              ),
+                            ),
                           ),
-                          child: const Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              Icon(Icons.star_rounded,
-                                  color: Colors.amber, size: 12),
-                              SizedBox(width: 4),
-                              Text(
-                                'FEATURED GLOW',
+                          const SizedBox(width: 10),
+                          Expanded(
+                            child: Text(
+                              pc.title.text.trim().isNotEmpty
+                                  ? pc.title.text.trim()
+                                  : 'Pack #${i + 1}',
+                              style: theme.textTheme.titleMedium?.copyWith(
+                                fontWeight: FontWeight.bold,
+                              ),
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ),
+                          IconButton(
+                            icon: const Icon(Icons.delete_outline_rounded,
+                                color: Colors.redAccent, size: 20),
+                            onPressed: () => _removeDiamondPack(i),
+                            tooltip: 'Delete Pack',
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 6),
+                      Row(
+                        children: [
+                          FilterChip(
+                            avatar: Icon(
+                              pc.isFeatured ? Icons.star_rounded : Icons.star_border_rounded,
+                              size: 15,
+                              color: pc.isFeatured ? Colors.amber : null,
+                            ),
+                            selected: pc.isFeatured,
+                            label: const Text('Gold Glow', style: TextStyle(fontSize: 11)),
+                            visualDensity: VisualDensity.compact,
+                            padding: EdgeInsets.zero,
+                            onSelected: (val) {
+                              setState(() {
+                                pc.isFeatured = val;
+                              });
+                            },
+                          ),
+                          if (pc.isFeatured) ...[
+                            const SizedBox(width: 8),
+                            Container(
+                              padding: const EdgeInsets.symmetric(
+                                  horizontal: 6, vertical: 2),
+                              decoration: BoxDecoration(
+                                color: Colors.amber.withValues(alpha: 0.2),
+                                borderRadius: BorderRadius.circular(6),
+                                border: Border.all(
+                                    color: Colors.amber.withValues(alpha: 0.5)),
+                              ),
+                              child: const Text(
+                                'FEATURED',
                                 style: TextStyle(
                                   fontSize: 9,
                                   fontWeight: FontWeight.bold,
                                   color: Colors.amber,
                                 ),
                               ),
-                            ],
+                            ),
+                          ],
+                        ],
+                      ),
+                    ],
+                  )
+                : Row(
+                    children: [
+                      CircleAvatar(
+                        radius: 14,
+                        backgroundColor: theme.colorScheme.primaryContainer,
+                        child: Text(
+                          '#${i + 1}',
+                          style: TextStyle(
+                            fontSize: 11,
+                            fontWeight: FontWeight.bold,
+                            color: theme.colorScheme.onPrimaryContainer,
                           ),
                         ),
-                      ],
+                      ),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: Row(
+                          children: [
+                            Text(
+                              pc.title.text.trim().isNotEmpty
+                                  ? pc.title.text.trim()
+                                  : 'Pack #${i + 1}',
+                              style: theme.textTheme.titleMedium?.copyWith(
+                                fontWeight: FontWeight.bold,
+                              ),
+                            ),
+                            if (pc.isFeatured) ...[
+                              const SizedBox(width: 8),
+                              Container(
+                                padding: const EdgeInsets.symmetric(
+                                    horizontal: 8, vertical: 2),
+                                decoration: BoxDecoration(
+                                  color: Colors.amber.withValues(alpha: 0.2),
+                                  borderRadius: BorderRadius.circular(6),
+                                  border: Border.all(
+                                      color: Colors.amber.withValues(alpha: 0.5)),
+                                ),
+                                child: const Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    Icon(Icons.star_rounded,
+                                        color: Colors.amber, size: 12),
+                                    SizedBox(width: 4),
+                                    Text(
+                                      'FEATURED GLOW',
+                                      style: TextStyle(
+                                        fontSize: 9,
+                                        fontWeight: FontWeight.bold,
+                                        color: Colors.amber,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ],
+                          ],
+                        ),
+                      ),
+                      // Featured toggle chip
+                      FilterChip(
+                        avatar: Icon(
+                          pc.isFeatured ? Icons.star_rounded : Icons.star_border_rounded,
+                          size: 16,
+                          color: pc.isFeatured ? Colors.amber : null,
+                        ),
+                        selected: pc.isFeatured,
+                        label: const Text('Gold Glow', style: TextStyle(fontSize: 11)),
+                        onSelected: (val) {
+                          setState(() {
+                            pc.isFeatured = val;
+                          });
+                        },
+                      ),
+                      const SizedBox(width: 8),
+                      IconButton(
+                        icon: const Icon(Icons.delete_outline_rounded,
+                            color: Colors.redAccent, size: 20),
+                        onPressed: () => _removeDiamondPack(i),
+                        tooltip: 'Delete Pack',
+                      ),
                     ],
                   ),
-                ),
-                // Featured toggle chip
-                FilterChip(
-                  avatar: Icon(
-                    pc.isFeatured ? Icons.star_rounded : Icons.star_border_rounded,
-                    size: 16,
-                    color: pc.isFeatured ? Colors.amber : null,
-                  ),
-                  selected: pc.isFeatured,
-                  label: const Text('Gold Glow', style: TextStyle(fontSize: 11)),
-                  onSelected: (val) {
-                    setState(() {
-                      pc.isFeatured = val;
-                    });
-                  },
-                ),
-                const SizedBox(width: 8),
-                IconButton(
-                  icon: const Icon(Icons.delete_outline_rounded,
-                      color: Colors.redAccent, size: 20),
-                  onPressed: () => _removeDiamondPack(i),
-                  tooltip: 'Delete Pack',
-                ),
-              ],
-            ),
           ),
           const Divider(height: 1),
           // Form inputs

@@ -420,14 +420,14 @@ class _VipSubscriptionScreenState extends State<VipSubscriptionScreen>
               labelColor: flavor.brandColor,
               unselectedLabelColor: theme.colorScheme.onSurfaceVariant,
               dividerColor: Colors.transparent,
-              tabs: const [
+              tabs: [
                 Tab(
-                  icon: Icon(Icons.card_membership_rounded, size: 18),
-                  text: 'Subscription Plans & Tiers',
+                  icon: const Icon(Icons.card_membership_rounded, size: 18),
+                  text: isMobile ? 'Plans & Tiers' : 'Subscription Plans & Tiers',
                 ),
                 Tab(
-                  icon: Icon(Icons.tune_rounded, size: 18),
-                  text: 'Paywall A/B & Urgency Settings',
+                  icon: const Icon(Icons.tune_rounded, size: 18),
+                  text: isMobile ? 'A/B & Urgency' : 'Paywall A/B & Urgency Settings',
                 ),
               ],
             ),
@@ -447,49 +447,86 @@ class _VipSubscriptionScreenState extends State<VipSubscriptionScreen>
             },
           ),
 
-          const SizedBox(height: 32),
+          const SizedBox(height: 28),
 
-          // Bottom Action Bar
+          // Bottom Action Bar - fully responsive for mobile
           Card(
             elevation: 2,
             shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
             child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 14),
-              child: Row(
-                children: [
-                  FilledButton.icon(
-                    onPressed: _saving ? null : _save,
-                    icon: _saving
-                        ? const SizedBox(
-                            width: 16,
-                            height: 16,
-                            child: CircularProgressIndicator(
-                              strokeWidth: 2,
-                              color: Colors.white,
-                            ),
-                          )
-                        : const Icon(Icons.save_rounded),
-                    label: Text(_saving ? 'Saving...' : 'Save VIP & Subscription Config'),
-                    style: FilledButton.styleFrom(
-                      padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
-                    ),
-                  ),
-                  const SizedBox(width: 12),
-                  OutlinedButton.icon(
-                    onPressed: _resetDefaults,
-                    icon: const Icon(Icons.restore_rounded),
-                    label: const Text('Reset Defaults'),
-                  ),
-                  const Spacer(),
-                  if (!isMobile)
-                    Text(
-                      'Changes take effect on app clients next startup',
-                      style: theme.textTheme.bodySmall?.copyWith(
-                        color: theme.colorScheme.outline,
-                      ),
-                    ),
-                ],
+              padding: EdgeInsets.symmetric(
+                horizontal: isMobile ? 14 : 20,
+                vertical: isMobile ? 12 : 14,
               ),
+              child: isMobile
+                  ? Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        FilledButton.icon(
+                          onPressed: _saving ? null : _save,
+                          icon: _saving
+                              ? const SizedBox(
+                                  width: 16,
+                                  height: 16,
+                                  child: CircularProgressIndicator(
+                                    strokeWidth: 2,
+                                    color: Colors.white,
+                                  ),
+                                )
+                              : const Icon(Icons.save_rounded, size: 18),
+                          label: Text(_saving ? 'Saving...' : 'Save VIP Config'),
+                          style: FilledButton.styleFrom(
+                            padding: const EdgeInsets.symmetric(vertical: 12),
+                          ),
+                        ),
+                        const SizedBox(height: 8),
+                        OutlinedButton.icon(
+                          onPressed: _resetDefaults,
+                          icon: const Icon(Icons.restore_rounded, size: 18),
+                          label: const Text('Reset Defaults'),
+                          style: OutlinedButton.styleFrom(
+                            padding: const EdgeInsets.symmetric(vertical: 11),
+                          ),
+                        ),
+                      ],
+                    )
+                  : Row(
+                      children: [
+                        FilledButton.icon(
+                          onPressed: _saving ? null : _save,
+                          icon: _saving
+                              ? const SizedBox(
+                                  width: 16,
+                                  height: 16,
+                                  child: CircularProgressIndicator(
+                                    strokeWidth: 2,
+                                    color: Colors.white,
+                                  ),
+                                )
+                              : const Icon(Icons.save_rounded),
+                          label: Text(_saving
+                              ? 'Saving...'
+                              : 'Save VIP & Subscription Config'),
+                          style: FilledButton.styleFrom(
+                            padding: const EdgeInsets.symmetric(
+                                horizontal: 20, vertical: 12),
+                          ),
+                        ),
+                        const SizedBox(width: 12),
+                        OutlinedButton.icon(
+                          onPressed: _resetDefaults,
+                          icon: const Icon(Icons.restore_rounded),
+                          label: const Text('Reset Defaults'),
+                        ),
+                        const Spacer(),
+                        Text(
+                          'Changes take effect on app clients next startup',
+                          style: theme.textTheme.bodySmall?.copyWith(
+                            color: theme.colorScheme.outline,
+                          ),
+                        ),
+                      ],
+                    ),
             ),
           ),
           const SizedBox(height: 30),
@@ -721,41 +758,51 @@ class _VipSubscriptionScreenState extends State<VipSubscriptionScreen>
           // Plan Header
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-            child: Row(
-              children: [
-                Container(
-                  padding: const EdgeInsets.all(8),
-                  decoration: BoxDecoration(
-                    color: accentColor.withValues(alpha: 0.15),
-                    borderRadius: BorderRadius.circular(10),
-                  ),
-                  child: Icon(icon, color: accentColor, size: 20),
-                ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: Column(
+            child: isMobile
+                ? Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Row(
                         children: [
-                          Flexible(
+                          Container(
+                            padding: const EdgeInsets.all(8),
+                            decoration: BoxDecoration(
+                              color: accentColor.withValues(alpha: 0.15),
+                              borderRadius: BorderRadius.circular(10),
+                            ),
+                            child: Icon(icon, color: accentColor, size: 20),
+                          ),
+                          const SizedBox(width: 10),
+                          Expanded(
                             child: Text(
                               title,
                               style: theme.textTheme.titleMedium?.copyWith(
                                 fontWeight: FontWeight.bold,
                               ),
-                              overflow: TextOverflow.ellipsis,
                             ),
                           ),
-                          if (isRecommended) ...[
-                            const SizedBox(width: 8),
+                          Switch(
+                            value: isEnabled,
+                            onChanged: onToggleEnabled,
+                            activeThumbColor: accentColor,
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 6),
+                      Wrap(
+                        spacing: 6,
+                        runSpacing: 6,
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        children: [
+                          if (isRecommended)
                             Container(
                               padding: const EdgeInsets.symmetric(
                                   horizontal: 6, vertical: 2),
                               decoration: BoxDecoration(
                                 color: Colors.amber.withValues(alpha: 0.2),
                                 borderRadius: BorderRadius.circular(6),
-                                border: Border.all(color: Colors.amber.withValues(alpha: 0.4)),
+                                border: Border.all(
+                                    color: Colors.amber.withValues(alpha: 0.4)),
                               ),
                               child: const Text(
                                 'RECOMMENDED',
@@ -766,14 +813,13 @@ class _VipSubscriptionScreenState extends State<VipSubscriptionScreen>
                                 ),
                               ),
                             ),
-                          ],
-                          if (isDefault) ...[
-                            const SizedBox(width: 8),
+                          if (isDefault)
                             Container(
                               padding: const EdgeInsets.symmetric(
                                   horizontal: 6, vertical: 2),
                               decoration: BoxDecoration(
-                                color: theme.colorScheme.primary.withValues(alpha: 0.15),
+                                color: theme.colorScheme.primary
+                                    .withValues(alpha: 0.15),
                                 borderRadius: BorderRadius.circular(6),
                               ),
                               child: Text(
@@ -785,10 +831,19 @@ class _VipSubscriptionScreenState extends State<VipSubscriptionScreen>
                                 ),
                               ),
                             ),
-                          ],
+                          if (!isDefault && isEnabled)
+                            ActionChip(
+                              avatar: const Icon(Icons.radio_button_unchecked,
+                                  size: 13),
+                              label: const Text('Set as Default',
+                                  style: TextStyle(fontSize: 11)),
+                              visualDensity: VisualDensity.compact,
+                              padding: EdgeInsets.zero,
+                              onPressed: onSetDefault,
+                            ),
                         ],
                       ),
-                      const SizedBox(height: 2),
+                      const SizedBox(height: 4),
                       Text(
                         subtitle,
                         style: theme.textTheme.bodySmall?.copyWith(
@@ -796,23 +851,103 @@ class _VipSubscriptionScreenState extends State<VipSubscriptionScreen>
                         ),
                       ),
                     ],
+                  )
+                : Row(
+                    children: [
+                      Container(
+                        padding: const EdgeInsets.all(8),
+                        decoration: BoxDecoration(
+                          color: accentColor.withValues(alpha: 0.15),
+                          borderRadius: BorderRadius.circular(10),
+                        ),
+                        child: Icon(icon, color: accentColor, size: 20),
+                      ),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Row(
+                              children: [
+                                Flexible(
+                                  child: Text(
+                                    title,
+                                    style: theme.textTheme.titleMedium?.copyWith(
+                                      fontWeight: FontWeight.bold,
+                                    ),
+                                    overflow: TextOverflow.ellipsis,
+                                  ),
+                                ),
+                                if (isRecommended) ...[
+                                  const SizedBox(width: 8),
+                                  Container(
+                                    padding: const EdgeInsets.symmetric(
+                                        horizontal: 6, vertical: 2),
+                                    decoration: BoxDecoration(
+                                      color: Colors.amber.withValues(alpha: 0.2),
+                                      borderRadius: BorderRadius.circular(6),
+                                      border: Border.all(
+                                          color: Colors.amber
+                                              .withValues(alpha: 0.4)),
+                                    ),
+                                    child: const Text(
+                                      'RECOMMENDED',
+                                      style: TextStyle(
+                                        fontSize: 9,
+                                        fontWeight: FontWeight.bold,
+                                        color: Colors.amber,
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                                if (isDefault) ...[
+                                  const SizedBox(width: 8),
+                                  Container(
+                                    padding: const EdgeInsets.symmetric(
+                                        horizontal: 6, vertical: 2),
+                                    decoration: BoxDecoration(
+                                      color: theme.colorScheme.primary
+                                          .withValues(alpha: 0.15),
+                                      borderRadius: BorderRadius.circular(6),
+                                    ),
+                                    child: Text(
+                                      'DEFAULT PRE-SELECTED',
+                                      style: TextStyle(
+                                        fontSize: 9,
+                                        fontWeight: FontWeight.bold,
+                                        color: theme.colorScheme.primary,
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              ],
+                            ),
+                            const SizedBox(height: 2),
+                            Text(
+                              subtitle,
+                              style: theme.textTheme.bodySmall?.copyWith(
+                                color: theme.colorScheme.onSurfaceVariant,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      if (!isDefault && isEnabled)
+                        TextButton.icon(
+                          onPressed: onSetDefault,
+                          icon: const Icon(Icons.radio_button_unchecked,
+                              size: 16),
+                          label: const Text('Set as Default',
+                              style: TextStyle(fontSize: 12)),
+                        ),
+                      const SizedBox(width: 8),
+                      Switch(
+                        value: isEnabled,
+                        onChanged: onToggleEnabled,
+                        activeThumbColor: accentColor,
+                      ),
+                    ],
                   ),
-                ),
-                // Default selector button & enable toggle
-                if (!isDefault && isEnabled)
-                  TextButton.icon(
-                    onPressed: onSetDefault,
-                    icon: const Icon(Icons.radio_button_unchecked, size: 16),
-                    label: const Text('Set as Default', style: TextStyle(fontSize: 12)),
-                  ),
-                const SizedBox(width: 8),
-                Switch(
-                  value: isEnabled,
-                  onChanged: onToggleEnabled,
-                  activeThumbColor: accentColor,
-                ),
-              ],
-            ),
           ),
           const Divider(height: 1),
           // Form inputs
@@ -1211,13 +1346,14 @@ class _VipSubscriptionScreenState extends State<VipSubscriptionScreen>
     }) {
       final isSelected = _defaultPlan == id;
       final theme = Theme.of(context);
+      final isMobile = MediaQuery.of(context).size.width < 768;
 
       return InkWell(
         borderRadius: BorderRadius.circular(12),
         onTap: () => setState(() => _defaultPlan = id),
         child: AnimatedContainer(
           duration: const Duration(milliseconds: 150),
-          width: 180,
+          width: isMobile ? double.infinity : 180,
           padding: const EdgeInsets.all(12),
           decoration: BoxDecoration(
             color: isSelected
