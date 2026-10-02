@@ -11,6 +11,7 @@ import 'screens/shell_screen.dart';
 import 'services/admin_auth_service.dart';
 import 'services/catalog_service.dart';
 import 'services/config_service.dart';
+import 'services/push_notification_service.dart';
 import 'state/admin_state.dart';
 
 Future<void> main() async {
@@ -106,6 +107,7 @@ class AdminApp extends StatelessWidget {
         Provider(create: (_) => AdminAuthService()),
         Provider(create: (_) => ConfigService()),
         Provider(create: (_) => CatalogService()),
+        Provider(create: (_) => PushNotificationService()),
         ChangeNotifierProvider(create: (_) => AdminState(prefs: prefs)),
       ],
       child: Consumer<AdminState>(

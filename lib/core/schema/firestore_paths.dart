@@ -34,6 +34,10 @@ class FirestorePaths {
   static String bundledIndexCol(String flavorId) =>
       '$root/$flavorId/bundled_index';
 
+  /// Sent push notification campaigns history.
+  static String pushCampaignsCol(String flavorId) =>
+      '$root/$flavorId/push_campaigns';
+
   /// Remote artwork ids are prefixed so they can never collide with bundled
   /// ids (which also keeps the app's per-art SharedPreferences keys stable).
   static const String remoteArtIdPrefix = 'rmt_';
