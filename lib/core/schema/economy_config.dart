@@ -47,6 +47,7 @@ class DiamondPackConfig {
 }
 
 class PaywallConfig {
+  final bool isVipSubscriptionEnabled;
   final String plus1DayProductId;
   final String plusWeeklyProductId;
   final String plusMonthlyProductId;
@@ -78,6 +79,7 @@ class PaywallConfig {
   final String urgencyHeadline;
 
   const PaywallConfig({
+    this.isVipSubscriptionEnabled = true,
     this.plus1DayProductId = 'pixel_art_plus_1day',
     this.plusWeeklyProductId = 'pixel_art_plus_weekly',
     this.plusMonthlyProductId = 'pixel_art_plus_monthly',
@@ -117,7 +119,15 @@ class PaywallConfig {
       return (v is String && v.isNotEmpty) ? v : fallback;
     }
 
+    final bool isVipSubscriptionEnabled = m['is_vip_subscription_enabled'] as bool? ??
+        m['isVipSubscriptionEnabled'] as bool? ??
+        map['is_vip_subscription_enabled'] as bool? ??
+        map['isVipSubscriptionEnabled'] as bool? ??
+        map['premiumArtworksEnabled'] as bool? ??
+        true;
+
     return PaywallConfig(
+      isVipSubscriptionEnabled: isVipSubscriptionEnabled,
       plus1DayProductId: g('plus_1day_product_id', 'pixel_art_plus_1day'),
       plusWeeklyProductId: g('plus_weekly_product_id', 'pixel_art_plus_weekly'),
       plusMonthlyProductId: g('plus_monthly_product_id', 'pixel_art_plus_monthly'),
@@ -150,6 +160,8 @@ class PaywallConfig {
 
   Map<String, dynamic> toMap() {
     return {
+      'is_vip_subscription_enabled': isVipSubscriptionEnabled,
+      'isVipSubscriptionEnabled': isVipSubscriptionEnabled,
       'plus_1day_product_id': plus1DayProductId,
       'plus_weekly_product_id': plusWeeklyProductId,
       'plus_monthly_product_id': plusMonthlyProductId,

@@ -188,6 +188,72 @@ class _EconomyScreenState extends State<EconomyScreen>
     }
   }
 
+  Future<void> _toggleShopEnabled(bool val) async {
+    setState(() => _isShopEnabled = val);
+    final flavor = context.read<AdminState>().flavor;
+    try {
+      final economyFields = <String, dynamic>{};
+      for (final e in _fields.entries) {
+        if (int.tryParse(e.value.text.trim()) != null) {
+          economyFields[e.key] = int.parse(e.value.text.trim());
+        }
+      }
+      final packs = <DiamondPackConfig>[];
+      for (final pc in _packControllers) {
+        final pId = pc.productId.text.trim();
+        final amt = int.tryParse(pc.amount.text.trim()) ?? 0;
+        if (pId.isNotEmpty && amt > 0) {
+          packs.add(DiamondPackConfig(
+            productId: pId,
+            amount: amt,
+            title: pc.title.text.trim(),
+            badge: pc.badge.text.trim(),
+            bonusText: pc.bonusText.text.trim(),
+            isFeatured: pc.isFeatured,
+            bonusBombs: int.tryParse(pc.bonusBombs.text.trim()) ?? 0,
+            bonusWands: int.tryParse(pc.bonusWands.text.trim()) ?? 0,
+          ));
+        }
+      }
+      await context.read<ConfigService>().saveDiamondShop(
+            _flavorId,
+            isShopEnabled: val,
+            economyFields: economyFields,
+            diamondPacks: packs,
+          );
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Row(
+              children: [
+                Icon(
+                  val ? Icons.check_circle_rounded : Icons.block_rounded,
+                  color: Colors.white,
+                ),
+                const SizedBox(width: 8),
+                Text(val
+                    ? 'Diamond Shop ENABLED for ${flavor.displayName}'
+                    : 'Diamond Shop DISABLED for ${flavor.displayName}'),
+              ],
+            ),
+            backgroundColor: val ? Colors.green.shade700 : Colors.orange.shade800,
+            behavior: SnackBarBehavior.floating,
+          ),
+        );
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('Failed to update shop status: $e'),
+            backgroundColor: Colors.red.shade700,
+            behavior: SnackBarBehavior.floating,
+          ),
+        );
+      }
+    }
+  }
+
   void _resetDefaults() {
     showDialog(
       context: context,
@@ -389,7 +455,7 @@ class _EconomyScreenState extends State<EconomyScreen>
                     Switch(
                       value: _isShopEnabled,
                       activeThumbColor: Colors.green,
-                      onChanged: (val) => setState(() => _isShopEnabled = val),
+                      onChanged: (val) => _toggleShopEnabled(val),
                     ),
                   ],
                 ),

@@ -45,7 +45,8 @@ class _VipSubscriptionScreenState extends State<VipSubscriptionScreen>
   final _lifetimeId = TextEditingController();
   final _lifetimePrice = TextEditingController();
 
-  // A/B testing & Paywall options
+  // Global toggle & A/B testing & Paywall options
+  bool _isVipSubscriptionEnabled = true;
   String _defaultPlan = 'yearly';
   bool _showYearlyPlan = true;
   bool _showMonthlyPlan = true;
@@ -121,6 +122,7 @@ class _VipSubscriptionScreenState extends State<VipSubscriptionScreen>
       _lifetimeId.text = pw.lifetimeProductId;
       _lifetimePrice.text = pw.lifetimeFallbackPrice;
 
+      _isVipSubscriptionEnabled = pw.isVipSubscriptionEnabled;
       _defaultPlan = pw.defaultPlan;
       _showYearlyPlan = pw.showYearlyPlan;
       _showMonthlyPlan = pw.showMonthlyPlan;
@@ -140,6 +142,7 @@ class _VipSubscriptionScreenState extends State<VipSubscriptionScreen>
     setState(() => _saving = true);
 
     final paywall = PaywallConfig(
+      isVipSubscriptionEnabled: _isVipSubscriptionEnabled,
       plus1DayProductId: _plus1DayId.text.trim(),
       plusWeeklyProductId: _plusWeeklyId.text.trim(),
       plusMonthlyProductId: _plusMonthlyId.text.trim(),
@@ -244,6 +247,7 @@ class _VipSubscriptionScreenState extends State<VipSubscriptionScreen>
                 _lifetimeId.text = pw.lifetimeProductId;
                 _lifetimePrice.text = pw.lifetimeFallbackPrice;
 
+                _isVipSubscriptionEnabled = pw.isVipSubscriptionEnabled;
                 _defaultPlan = pw.defaultPlan;
                 _showYearlyPlan = pw.showYearlyPlan;
                 _showMonthlyPlan = pw.showMonthlyPlan;
@@ -376,6 +380,12 @@ class _VipSubscriptionScreenState extends State<VipSubscriptionScreen>
                   runSpacing: 8,
                   children: [
                     _buildMetricChip(
+                      icon: _isVipSubscriptionEnabled ? Icons.power_settings_new_rounded : Icons.power_off_rounded,
+                      label: 'VIP Status',
+                      value: _isVipSubscriptionEnabled ? 'ENABLED' : 'DISABLED',
+                      color: _isVipSubscriptionEnabled ? Colors.green : Colors.red,
+                    ),
+                    _buildMetricChip(
                       icon: Icons.checklist_rounded,
                       label: 'Active Plans',
                       value: '$activePlansCount / 6 Enabled',
@@ -398,6 +408,66 @@ class _VipSubscriptionScreenState extends State<VipSubscriptionScreen>
                   ],
                 ),
               ],
+            ),
+          ),
+
+          const SizedBox(height: 16),
+
+          // Master Switch Card for VIP & Subscriptions
+          Card(
+            elevation: 2,
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(16),
+              side: BorderSide(
+                color: _isVipSubscriptionEnabled
+                    ? Colors.green.withValues(alpha: 0.5)
+                    : Colors.red.withValues(alpha: 0.5),
+                width: 1.5,
+              ),
+            ),
+            color: _isVipSubscriptionEnabled
+                ? Colors.green.withValues(alpha: 0.06)
+                : Colors.red.withValues(alpha: 0.06),
+            child: Padding(
+              padding: const EdgeInsets.all(12),
+              child: SwitchListTile(
+                value: _isVipSubscriptionEnabled,
+                onChanged: (val) {
+                  setState(() {
+                    _isVipSubscriptionEnabled = val;
+                  });
+                },
+                secondary: Container(
+                  padding: const EdgeInsets.all(10),
+                  decoration: BoxDecoration(
+                    color: _isVipSubscriptionEnabled
+                        ? Colors.green.withValues(alpha: 0.15)
+                        : Colors.red.withValues(alpha: 0.15),
+                    shape: BoxShape.circle,
+                  ),
+                  child: Icon(
+                    _isVipSubscriptionEnabled
+                        ? Icons.check_circle_rounded
+                        : Icons.cancel_rounded,
+                    color: _isVipSubscriptionEnabled ? Colors.green : Colors.red,
+                    size: 26,
+                  ),
+                ),
+                title: Text(
+                  'VIP & Subscription Feature',
+                  style: theme.textTheme.titleMedium?.copyWith(
+                    fontWeight: FontWeight.bold,
+                  ),
+                ),
+                subtitle: Text(
+                  _isVipSubscriptionEnabled
+                      ? 'VIP Pass & Subscription features are ENABLED. Users will see VIP paywalls and subscription options.'
+                      : 'VIP Pass & Subscription features are DISABLED. All VIP paywalls and subscription options are turned off in the app.',
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    color: theme.colorScheme.onSurfaceVariant,
+                  ),
+                ),
+              ),
             ),
           ),
 
