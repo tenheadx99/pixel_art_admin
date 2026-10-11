@@ -473,7 +473,7 @@ class _ArtworkEditorScreenState extends State<ArtworkEditorScreen> {
             art: copy,
             visible: !entry.hidden,
             sortOrder: entry.sortOrder,
-            minAppVersion: RemoteArtwork.requiredMinAppVersion(copy),
+            minAppVersion: RemoteArtwork.requiredMinAppVersion(copy, flavorId: widget.flavorId),
             // Lets the app hand the user's saved progress off to this copy.
             replaces: entry.art.id,
           ),

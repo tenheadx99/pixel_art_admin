@@ -381,7 +381,7 @@ class _ArtworkCreatorScreenState extends State<ArtworkCreatorScreen> {
         toPublish.add(RemoteArtwork(
           art: art,
           visible: !_publishAsDraft,
-          minAppVersion: RemoteArtwork.requiredMinAppVersion(art),
+          minAppVersion: RemoteArtwork.requiredMinAppVersion(art, flavorId: flavorId),
         ));
       }
       await catalog.publishArtworks(flavorId, toPublish);

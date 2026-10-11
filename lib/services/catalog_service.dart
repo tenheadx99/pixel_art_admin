@@ -191,9 +191,13 @@ class CatalogService {
     String flavorId, {
     List<ArtworkOverride> overrides = const [],
     Map<String, Map<String, dynamic>> remoteFields = const {},
+    List<String> deleteBundledIds = const [],
     List<String> deleteRemoteIds = const [],
   }) {
-    if (overrides.isEmpty && remoteFields.isEmpty && deleteRemoteIds.isEmpty) {
+    if (overrides.isEmpty &&
+        remoteFields.isEmpty &&
+        deleteBundledIds.isEmpty &&
+        deleteRemoteIds.isEmpty) {
       return Future.value();
     }
     return _commitChunked(flavorId, [
@@ -218,6 +222,17 @@ class CatalogService {
                   .doc(entry.key),
               {...entry.value, 'updatedAt': FieldValue.serverTimestamp()},
             ),
+      for (final id in deleteBundledIds)
+        (batch) {
+          batch.delete(
+            _db.collection(FirestorePaths.bundledIndexCol(flavorId)).doc(id),
+          );
+          batch.set(
+            _db.collection(FirestorePaths.overridesCol(flavorId)).doc(id),
+            {'hidden': true, 'updatedAt': FieldValue.serverTimestamp()},
+            SetOptions(merge: true),
+          );
+        },
       for (final id in deleteRemoteIds)
         (batch) => batch.delete(
             _db.collection(FirestorePaths.artworksCol(flavorId)).doc(id)),
@@ -235,6 +250,33 @@ class CatalogService {
       _db.collection(FirestorePaths.artworksCol(flavorId)).doc(artId),
       {...fields, 'updatedAt': FieldValue.serverTimestamp()},
     );
+    _bumpVersion(batch, flavorId);
+    return batch.commit();
+  }
+
+  /// Delete an artwork from the catalog.
+  /// If [entry] is bundled, removes it from `bundled_index` and sets
+  /// `hidden: true` in `overrides` so client apps omit it from the catalog.
+  /// If [entry] is remote, deletes it from `artworks`.
+  Future<void> deleteArtwork(String flavorId, CatalogEntry entry) {
+    final batch = _db.batch();
+    if (entry.isBundled) {
+      batch.delete(
+        _db.collection(FirestorePaths.bundledIndexCol(flavorId)).doc(entry.art.id),
+      );
+      batch.set(
+        _db.collection(FirestorePaths.overridesCol(flavorId)).doc(entry.art.id),
+        {
+          'hidden': true,
+          'updatedAt': FieldValue.serverTimestamp(),
+        },
+        SetOptions(merge: true),
+      );
+    } else {
+      batch.delete(
+        _db.collection(FirestorePaths.artworksCol(flavorId)).doc(entry.art.id),
+      );
+    }
     _bumpVersion(batch, flavorId);
     return batch.commit();
   }

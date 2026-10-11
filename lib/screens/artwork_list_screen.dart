@@ -159,20 +159,20 @@ class _ArtworkListScreenState extends State<ArtworkListScreen> {
     setState(() => _selectedArtIds.clear());
   }
 
-  Future<void> _bulkDeleteRemote() async {
+  Future<void> _bulkDelete() async {
     final catalog = context.read<CatalogService>();
-    final selectedRemote = _entries
-            ?.where((e) => !e.isBundled && _selectedArtIds.contains(e.art.id))
+    final selectedEntries = _entries
+            ?.where((e) => _selectedArtIds.contains(e.art.id))
             .toList() ??
         [];
-    if (selectedRemote.isEmpty) return;
+    if (selectedEntries.isEmpty) return;
 
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
-        title: Text('Delete ${selectedRemote.length} Remote Artworks?'),
+        title: Text('Delete ${selectedEntries.length} Artworks?'),
         content: Text(
-          'Are you sure you want to delete ${selectedRemote.length} remote artwork(s)? '
+          'Are you sure you want to delete ${selectedEntries.length} selected artwork(s)? '
           'This action cannot be undone.',
         ),
         actions: [
@@ -194,7 +194,14 @@ class _ArtworkListScreenState extends State<ArtworkListScreen> {
 
     await _run(() => catalog.applyBulk(
           _flavorId,
-          deleteRemoteIds: [for (final entry in selectedRemote) entry.art.id],
+          deleteBundledIds: [
+            for (final entry in selectedEntries.where((e) => e.isBundled))
+              entry.art.id,
+          ],
+          deleteRemoteIds: [
+            for (final entry in selectedEntries.where((e) => !e.isBundled))
+              entry.art.id,
+          ],
         ));
     setState(() => _selectedArtIds.clear());
   }
@@ -482,16 +489,18 @@ class _ArtworkListScreenState extends State<ArtworkListScreen> {
         }));
   }
 
-  Future<void> _deleteRemote(CatalogEntry entry) async {
+  Future<void> _deleteArtwork(CatalogEntry entry) async {
     final catalog = context.read<CatalogService>();
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
-        title: const Text('Delete artwork?'),
+        title: Text('Delete "${entry.art.name}"?'),
         content: Text(
-          '"${entry.art.name}" (${entry.art.id}) will be removed from '
-          'Firestore. Players who already completed it keep their local '
-          'progress records.',
+          entry.isBundled
+              ? '"${entry.art.name}" (${entry.art.id}) will be removed from the catalog index and hidden in client apps. '
+                'Players who already completed it keep their local progress records.'
+              : '"${entry.art.name}" (${entry.art.id}) will be removed from Firestore. '
+                'Players who already completed it keep their local progress records.',
         ),
         actions: [
           TextButton(
@@ -509,7 +518,7 @@ class _ArtworkListScreenState extends State<ArtworkListScreen> {
       ),
     );
     if (confirmed != true) return;
-    await _run(() => catalog.deleteRemote(_flavorId, entry.art.id));
+    await _run(() => catalog.deleteArtwork(_flavorId, entry));
   }
 
   /// Upload one or more artwork JSON files built with tool/build_artworks.py.
@@ -1063,11 +1072,11 @@ class _ArtworkListScreenState extends State<ArtworkListScreen> {
                               ),
                               icon: const Icon(Icons.delete_outline_rounded,
                                   size: 14),
-                              label: const Text('Delete Remote',
+                              label: const Text('Delete',
                                   style: TextStyle(fontSize: 11)),
                               onPressed: _selectedArtIds.isEmpty || _busy
                                   ? null
-                                  : _bulkDeleteRemote,
+                                  : _bulkDelete,
                             ),
                           ],
                         ),
@@ -1139,10 +1148,10 @@ class _ArtworkListScreenState extends State<ArtworkListScreen> {
                             ),
                             icon: const Icon(Icons.delete_outline_rounded,
                                 size: 16),
-                            label: const Text('Delete Remote'),
+                            label: const Text('Delete'),
                             onPressed: _selectedArtIds.isEmpty || _busy
                                 ? null
-                                : _bulkDeleteRemote,
+                                : _bulkDelete,
                           ),
                         ],
                       ),
@@ -1464,6 +1473,14 @@ class _ArtworkListScreenState extends State<ArtworkListScreen> {
                     icon: const Icon(Icons.diamond_rounded, size: 16, color: Colors.amber),
                     onPressed: () => _editDiamondCost(entry),
                   ),
+                  IconButton(
+                    visualDensity: VisualDensity.compact,
+                    padding: EdgeInsets.zero,
+                    constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
+                    tooltip: 'Delete artwork',
+                    icon: const Icon(Icons.delete_outline_rounded, size: 16, color: Colors.red),
+                    onPressed: () => _deleteArtwork(entry),
+                  ),
                 ],
               ),
             ),
@@ -1515,7 +1532,7 @@ class _ArtworkListScreenState extends State<ArtworkListScreen> {
         icon: const Icon(Icons.category_rounded),
         onPressed: () => _editCategory(entry),
       ),
-      if (!entry.isBundled) ...[
+      if (!entry.isBundled)
         IconButton(
           tooltip: 'Availability window (seasonal / limited)',
           icon: Icon(
@@ -1524,12 +1541,11 @@ class _ArtworkListScreenState extends State<ArtworkListScreen> {
           ),
           onPressed: () => _editAvailability(entry),
         ),
-        IconButton(
-          tooltip: 'Delete remote artwork',
-          icon: const Icon(Icons.delete_outline_rounded),
-          onPressed: () => _deleteRemote(entry),
-        ),
-      ],
+      IconButton(
+        tooltip: 'Delete artwork',
+        icon: const Icon(Icons.delete_outline_rounded, color: Colors.red),
+        onPressed: () => _deleteArtwork(entry),
+      ),
     ];
 
     final previewTile = Tooltip(
@@ -1674,7 +1690,7 @@ class _ArtworkListScreenState extends State<ArtworkListScreen> {
                         ],
                       ),
                     ),
-                    if (!entry.isBundled) ...[
+                    if (!entry.isBundled)
                       PopupMenuItem(
                         onTap: () => _editAvailability(entry),
                         child: Row(
@@ -1690,18 +1706,17 @@ class _ArtworkListScreenState extends State<ArtworkListScreen> {
                           ],
                         ),
                       ),
-                      PopupMenuItem(
-                        onTap: () => _deleteRemote(entry),
-                        child: const Row(
-                          children: [
-                            Icon(Icons.delete_outline_rounded,
-                                color: Colors.red),
-                            SizedBox(width: 8),
-                            Text('Delete', style: TextStyle(color: Colors.red)),
-                          ],
-                        ),
+                    PopupMenuItem(
+                      onTap: () => _deleteArtwork(entry),
+                      child: const Row(
+                        children: [
+                          Icon(Icons.delete_outline_rounded,
+                              color: Colors.red),
+                          SizedBox(width: 8),
+                          Text('Delete', style: TextStyle(color: Colors.red)),
+                        ],
                       ),
-                    ],
+                    ),
                   ],
                 )
               : Row(

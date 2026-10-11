@@ -639,7 +639,7 @@ class _NotificationsScreenState extends State<NotificationsScreen>
                       SizedBox(width: 8),
                       Expanded(
                         child: Text(
-                          'Broadcast: Dispatches sequentially to all flavor topics (Pixely, Divine, Anime, PixelCalm, Gem Art, Bible, Suit Stitch).',
+                          'Broadcast: Dispatches sequentially to all flavor topics (Pixely, Divine, Anime, PixelCalm, Gem Art, Bible, Cross Stitch).',
                           style: TextStyle(fontSize: 12, color: Colors.purple, fontWeight: FontWeight.w600),
                         ),
                       ),

@@ -1,4 +1,7 @@
+import 'dart:convert';
+
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 
 import '../core/flavors.dart';
@@ -32,6 +35,7 @@ class _AdsConfigScreenState extends State<AdsConfigScreen> {
   final _appOpenCooldown = TextEditingController();
 
   String get _flavorId => context.read<AdminState>().flavor.id;
+  String get _rcPrefix => _flavorId == 'original' ? 'pixelyart' : _flavorId;
 
   static final RegExp _adMobRegex = RegExp(r'^ca-app-pub-\d{16}\/\d{10}$');
 
@@ -180,6 +184,390 @@ class _AdsConfigScreenState extends State<AdsConfigScreen> {
     }
   }
 
+  void _showKeysDialog() {
+    final theme = Theme.of(context);
+    final isDark = theme.brightness == Brightness.dark;
+    final flavor = context.read<AdminState>().flavor;
+
+    final configMap = {
+      'showAds': _showAds,
+      'bannerAdUnitId': _banner.text.trim().isEmpty ? null : _banner.text.trim(),
+      'interstitialAdUnitId':
+          _interstitial.text.trim().isEmpty ? null : _interstitial.text.trim(),
+      'rewardedAdUnitId':
+          _rewarded.text.trim().isEmpty ? null : _rewarded.text.trim(),
+      'rewardedInterstitialAdUnitId': _rewardedInterstitial.text.trim().isEmpty
+          ? null
+          : _rewardedInterstitial.text.trim(),
+      'nativeAdUnitId':
+          _native.text.trim().isEmpty ? null : _native.text.trim(),
+      'appOpenAdUnitId':
+          _appOpen.text.trim().isEmpty ? null : _appOpen.text.trim(),
+      'interstitialCooldownS': int.tryParse(_interstitialCooldown.text),
+      'interstitialMinSessionS': int.tryParse(_interstitialMinSession.text),
+      'appOpenCooldownS': int.tryParse(_appOpenCooldown.text),
+    };
+
+    final jsonPretty = const JsonEncoder.withIndent('  ').convert(configMap);
+
+    final rcPrefix = flavor.id == 'original' ? 'pixelyart' : flavor.id;
+
+    final keysList = [
+      (
+        key: 'showAds',
+        rcKey: '${rcPrefix}_show_ads',
+        type: 'bool?',
+        desc: 'Master switch to force all ads ON or OFF for this flavor',
+        current: _showAds?.toString() ?? '(inherits Remote Config)'
+      ),
+      (
+        key: 'bannerAdUnitId',
+        rcKey: '${rcPrefix}_banner_ad_unit_id',
+        type: 'String?',
+        desc: 'AdMob Banner unit ID',
+        current: _banner.text.trim().isEmpty
+            ? AdsConfig.defaults.bannerAdUnitId!
+            : _banner.text.trim()
+      ),
+      (
+        key: 'interstitialAdUnitId',
+        rcKey: '${rcPrefix}_interstitial_ad_unit_id',
+        type: 'String?',
+        desc: 'AdMob Interstitial unit ID',
+        current: _interstitial.text.trim().isEmpty
+            ? AdsConfig.defaults.interstitialAdUnitId!
+            : _interstitial.text.trim()
+      ),
+      (
+        key: 'rewardedAdUnitId',
+        rcKey: '${rcPrefix}_rewarded_ad_unit_id',
+        type: 'String?',
+        desc: 'AdMob Rewarded Video unit ID',
+        current: _rewarded.text.trim().isEmpty
+            ? AdsConfig.defaults.rewardedAdUnitId!
+            : _rewarded.text.trim()
+      ),
+      (
+        key: 'rewardedInterstitialAdUnitId',
+        rcKey: '${rcPrefix}_rewarded_interstitial_ad_unit_id',
+        type: 'String?',
+        desc: 'AdMob Rewarded Interstitial unit ID',
+        current: _rewardedInterstitial.text.trim().isEmpty
+            ? AdsConfig.defaults.rewardedInterstitialAdUnitId!
+            : _rewardedInterstitial.text.trim()
+      ),
+      (
+        key: 'nativeAdUnitId',
+        rcKey: '${rcPrefix}_native_ad_unit_id',
+        type: 'String?',
+        desc: 'AdMob Native Ad unit ID',
+        current: _native.text.trim().isEmpty
+            ? AdsConfig.defaults.nativeAdUnitId!
+            : _native.text.trim()
+      ),
+      (
+        key: 'appOpenAdUnitId',
+        rcKey: '${rcPrefix}_app_open_ad_unit_id',
+        type: 'String?',
+        desc: 'AdMob App Open unit ID',
+        current: _appOpen.text.trim().isEmpty
+            ? AdsConfig.defaults.appOpenAdUnitId!
+            : _appOpen.text.trim()
+      ),
+      (
+        key: 'interstitialCooldownS',
+        rcKey: '${rcPrefix}_interstitial_cooldown_s',
+        type: 'int?',
+        desc: 'Minimum seconds between consecutive interstitials',
+        current: _interstitialCooldown.text.trim().isEmpty
+            ? '${AdsConfig.defaults.interstitialCooldownS}s'
+            : '${_interstitialCooldown.text}s'
+      ),
+      (
+        key: 'interstitialMinSessionS',
+        rcKey: '${rcPrefix}_interstitial_min_session_s',
+        type: 'int?',
+        desc: 'Grace period (seconds) after launch before first interstitial',
+        current: _interstitialMinSession.text.trim().isEmpty
+            ? '${AdsConfig.defaults.interstitialMinSessionS}s'
+            : '${_interstitialMinSession.text}s'
+      ),
+      (
+        key: 'appOpenCooldownS',
+        rcKey: '${rcPrefix}_app_open_cooldown_s',
+        type: 'int?',
+        desc: 'Minimum seconds between consecutive app open ads',
+        current: _appOpenCooldown.text.trim().isEmpty
+            ? '${AdsConfig.defaults.appOpenCooldownS}s'
+            : '${_appOpenCooldown.text}s'
+      ),
+    ];
+
+    showDialog(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Row(
+          children: [
+            Icon(Icons.key_rounded, size: 20),
+            SizedBox(width: 8),
+            Text('Ads Configuration Keys & Schema'),
+          ],
+        ),
+        content: SizedBox(
+          width: 640,
+          child: DefaultTabController(
+            length: 2,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Container(
+                  padding: const EdgeInsets.all(10),
+                  decoration: BoxDecoration(
+                    color: theme.colorScheme.surfaceContainerHighest
+                        .withValues(alpha: 0.5),
+                    borderRadius: BorderRadius.circular(8),
+                    border: Border.all(
+                      color: theme.colorScheme.outlineVariant
+                          .withValues(alpha: 0.5),
+                    ),
+                  ),
+                  child: Row(
+                    children: [
+                      const Icon(Icons.folder_open_rounded, size: 16),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            const Text('Firestore Document Path:',
+                                style: TextStyle(
+                                    fontSize: 11, fontWeight: FontWeight.bold)),
+                            SelectableText(
+                              'pixel_art/${flavor.id}/config/ads',
+                              style: TextStyle(
+                                fontSize: 12,
+                                fontFamily: 'monospace',
+                                color: theme.colorScheme.primary,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      IconButton(
+                        tooltip: 'Copy path',
+                        icon: const Icon(Icons.copy_rounded, size: 16),
+                        onPressed: () {
+                          Clipboard.setData(ClipboardData(
+                              text: 'pixel_art/${flavor.id}/config/ads'));
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            const SnackBar(
+                              content: Text('Document path copied to clipboard'),
+                              duration: Duration(seconds: 1),
+                            ),
+                          );
+                        },
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 12),
+                const TabBar(
+                  tabs: [
+                    Tab(
+                      icon: Icon(Icons.list_alt_rounded, size: 16),
+                      text: 'Key Reference (10)',
+                    ),
+                    Tab(
+                      icon: Icon(Icons.code_rounded, size: 16),
+                      text: 'Active JSON',
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 12),
+                SizedBox(
+                  height: 380,
+                  child: TabBarView(
+                    children: [
+                      // Tab 1: Keys list
+                      ListView.separated(
+                        shrinkWrap: true,
+                        itemCount: keysList.length,
+                        separatorBuilder: (context, index) => const Divider(height: 1),
+                        itemBuilder: (ctx, i) {
+                          final item = keysList[i];
+                          return ListTile(
+                            dense: true,
+                            contentPadding: const EdgeInsets.symmetric(
+                                horizontal: 4, vertical: 2),
+                            title: Row(
+                              children: [
+                                SelectableText(
+                                  item.key,
+                                  style: TextStyle(
+                                    fontFamily: 'monospace',
+                                    fontWeight: FontWeight.bold,
+                                    fontSize: 12,
+                                    color: theme.colorScheme.primary,
+                                  ),
+                                ),
+                                const SizedBox(width: 8),
+                                Container(
+                                  padding: const EdgeInsets.symmetric(
+                                      horizontal: 5, vertical: 1),
+                                  decoration: BoxDecoration(
+                                    color: theme
+                                        .colorScheme.surfaceContainerHighest,
+                                    borderRadius: BorderRadius.circular(4),
+                                  ),
+                                  child: Text(
+                                    item.type,
+                                    style: const TextStyle(
+                                      fontSize: 10,
+                                      fontFamily: 'monospace',
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                            subtitle: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(item.desc,
+                                    style: const TextStyle(fontSize: 11)),
+                                const SizedBox(height: 3),
+                                Row(
+                                  children: [
+                                    const Icon(Icons.cloud_outlined,
+                                        size: 12, color: Colors.orange),
+                                    const SizedBox(width: 4),
+                                    Text(
+                                      'Remote Config: ',
+                                      style: TextStyle(
+                                          fontSize: 10.5,
+                                          color: theme.colorScheme.outline),
+                                    ),
+                                    SelectableText(
+                                      item.rcKey,
+                                      style: const TextStyle(
+                                        fontSize: 11,
+                                        fontFamily: 'monospace',
+                                        color: Colors.orange,
+                                        fontWeight: FontWeight.w600,
+                                      ),
+                                    ),
+                                    const SizedBox(width: 4),
+                                    InkWell(
+                                      borderRadius: BorderRadius.circular(3),
+                                      onTap: () {
+                                        Clipboard.setData(
+                                            ClipboardData(text: item.rcKey));
+                                        ScaffoldMessenger.of(context)
+                                            .hideCurrentSnackBar();
+                                        ScaffoldMessenger.of(context)
+                                            .showSnackBar(
+                                          SnackBar(
+                                            content: Text(
+                                                'Copied Remote Config key "${item.rcKey}"'),
+                                            duration: const Duration(seconds: 1),
+                                            behavior:
+                                                SnackBarBehavior.floating,
+                                            width: 320,
+                                          ),
+                                        );
+                                      },
+                                      child: const Padding(
+                                        padding: EdgeInsets.all(2.0),
+                                        child: Icon(Icons.copy_rounded,
+                                            size: 11, color: Colors.orange),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                                const SizedBox(height: 2),
+                                Text(
+                                  'Current: ${item.current}',
+                                  style: TextStyle(
+                                    fontSize: 10.5,
+                                    fontFamily: 'monospace',
+                                    color: theme.colorScheme.outline,
+                                  ),
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                ),
+                              ],
+                            ),
+                            trailing: IconButton(
+                              tooltip: 'Copy key name',
+                              icon: const Icon(Icons.copy_rounded, size: 14),
+                              onPressed: () {
+                                Clipboard.setData(
+                                    ClipboardData(text: item.key));
+                                ScaffoldMessenger.of(context).hideCurrentSnackBar();
+                                ScaffoldMessenger.of(context).showSnackBar(
+                                  SnackBar(
+                                    content: Text('Copied key "${item.key}"'),
+                                    duration: const Duration(seconds: 1),
+                                    behavior: SnackBarBehavior.floating,
+                                    width: 260,
+                                  ),
+                                );
+                              },
+                            ),
+                          );
+                        },
+                      ),
+                      // Tab 2: JSON
+                      SingleChildScrollView(
+                        child: Container(
+                          padding: const EdgeInsets.all(12),
+                          decoration: BoxDecoration(
+                            color:
+                                isDark ? Colors.black26 : Colors.grey.shade100,
+                            borderRadius: BorderRadius.circular(8),
+                            border: Border.all(
+                              color: theme.colorScheme.outlineVariant
+                                  .withValues(alpha: 0.3),
+                            ),
+                          ),
+                          child: SelectableText(
+                            jsonPretty,
+                            style: const TextStyle(
+                                fontFamily: 'monospace', fontSize: 12),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+        actions: [
+          TextButton.icon(
+            icon: const Icon(Icons.copy_all_rounded, size: 16),
+            label: const Text('Copy JSON'),
+            onPressed: () {
+              Clipboard.setData(ClipboardData(text: jsonPretty));
+              ScaffoldMessenger.of(context).showSnackBar(
+                const SnackBar(
+                  content: Text('Copied JSON payload to clipboard'),
+                  duration: Duration(seconds: 1),
+                ),
+              );
+            },
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: const Text('Close'),
+          ),
+        ],
+      ),
+    );
+  }
+
   Future<void> _save() async {
     setState(() => _saving = true);
     final config = AdsConfig(
@@ -277,12 +665,39 @@ class _AdsConfigScreenState extends State<AdsConfigScreen> {
                       color: theme.colorScheme.outline,
                     ),
                   ),
+                  const SizedBox(height: 4),
+                  Row(
+                    children: [
+                      Icon(Icons.folder_open_rounded,
+                          size: 13, color: theme.colorScheme.outline),
+                      const SizedBox(width: 4),
+                      Expanded(
+                        child: SelectableText(
+                          'pixel_art/${flavor.id}/config/ads',
+                          style: TextStyle(
+                            fontSize: 10.5,
+                            fontFamily: 'monospace',
+                            color: theme.colorScheme.primary,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
                   const SizedBox(height: 12),
                   Wrap(
                     spacing: 8,
                     runSpacing: 8,
                     crossAxisAlignment: WrapCrossAlignment.center,
                     children: [
+                      OutlinedButton.icon(
+                        style: OutlinedButton.styleFrom(
+                          visualDensity: VisualDensity.compact,
+                          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                        ),
+                        onPressed: _showKeysDialog,
+                        icon: const Icon(Icons.key_rounded, size: 15),
+                        label: const Text('Keys', style: TextStyle(fontSize: 12)),
+                      ),
                       OutlinedButton.icon(
                         style: OutlinedButton.styleFrom(
                           visualDensity: VisualDensity.compact,
@@ -338,6 +753,30 @@ class _AdsConfigScreenState extends State<AdsConfigScreen> {
                             color: theme.colorScheme.outline,
                           ),
                         ),
+                        const SizedBox(height: 4),
+                        Row(
+                          children: [
+                            Icon(Icons.folder_open_rounded,
+                                size: 14, color: theme.colorScheme.outline),
+                            const SizedBox(width: 4),
+                            Text(
+                              'Firestore Doc: ',
+                              style: TextStyle(
+                                fontSize: 11,
+                                color: theme.colorScheme.outline,
+                              ),
+                            ),
+                            SelectableText(
+                              'pixel_art/${flavor.id}/config/ads',
+                              style: TextStyle(
+                                fontSize: 11,
+                                fontFamily: 'monospace',
+                                color: theme.colorScheme.primary,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                          ],
+                        ),
                       ],
                     ),
                   ),
@@ -345,6 +784,11 @@ class _AdsConfigScreenState extends State<AdsConfigScreen> {
                     spacing: 8,
                     runSpacing: 8,
                     children: [
+                      OutlinedButton.icon(
+                        onPressed: _showKeysDialog,
+                        icon: const Icon(Icons.key_rounded, size: 16),
+                        label: const Text('View Keys'),
+                      ),
                       OutlinedButton.icon(
                         onPressed: _cloneFromOtherFlavor,
                         icon: const Icon(Icons.copy_rounded, size: 16),
@@ -554,6 +998,8 @@ class _AdsConfigScreenState extends State<AdsConfigScreen> {
                     'Global Ads Delivery',
                     style: TextStyle(fontWeight: FontWeight.bold),
                   ),
+                  const _KeyBadge(keyName: 'showAds'),
+                  _RcKeyBadge(rcKey: '${_rcPrefix}_show_ads'),
                   Container(
                     padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
                     decoration: BoxDecoration(
@@ -647,6 +1093,8 @@ class _AdsConfigScreenState extends State<AdsConfigScreen> {
             const SizedBox(height: 18),
             _adUnitField(
               controller: _banner,
+              keyName: 'bannerAdUnitId',
+              rcKey: '${_rcPrefix}_banner_ad_unit_id',
               formatTag: 'BANNER',
               icon: Icons.splitscreen_rounded,
               label: 'Banner Ad Unit ID',
@@ -654,6 +1102,8 @@ class _AdsConfigScreenState extends State<AdsConfigScreen> {
             ),
             _adUnitField(
               controller: _interstitial,
+              keyName: 'interstitialAdUnitId',
+              rcKey: '${_rcPrefix}_interstitial_ad_unit_id',
               formatTag: 'INTERSTITIAL',
               icon: Icons.fullscreen_rounded,
               label: 'Interstitial Ad Unit ID',
@@ -661,6 +1111,8 @@ class _AdsConfigScreenState extends State<AdsConfigScreen> {
             ),
             _adUnitField(
               controller: _rewarded,
+              keyName: 'rewardedAdUnitId',
+              rcKey: '${_rcPrefix}_rewarded_ad_unit_id',
               formatTag: 'REWARDED 💎',
               icon: Icons.workspace_premium_rounded,
               label: 'Rewarded Video Ad Unit ID',
@@ -668,6 +1120,8 @@ class _AdsConfigScreenState extends State<AdsConfigScreen> {
             ),
             _adUnitField(
               controller: _rewardedInterstitial,
+              keyName: 'rewardedInterstitialAdUnitId',
+              rcKey: '${_rcPrefix}_rewarded_interstitial_ad_unit_id',
               formatTag: 'REWARDED INTERSTITIAL',
               icon: Icons.auto_awesome_motion_rounded,
               label: 'Rewarded Interstitial Ad Unit ID',
@@ -676,6 +1130,8 @@ class _AdsConfigScreenState extends State<AdsConfigScreen> {
             ),
             _adUnitField(
               controller: _native,
+              keyName: 'nativeAdUnitId',
+              rcKey: '${_rcPrefix}_native_ad_unit_id',
               formatTag: 'NATIVE FEED',
               icon: Icons.view_quilt_rounded,
               label: 'Native Ad Unit ID',
@@ -684,6 +1140,8 @@ class _AdsConfigScreenState extends State<AdsConfigScreen> {
             ),
             _adUnitField(
               controller: _appOpen,
+              keyName: 'appOpenAdUnitId',
+              rcKey: '${_rcPrefix}_app_open_ad_unit_id',
               formatTag: 'APP OPEN',
               icon: Icons.launch_rounded,
               label: 'App Open Ad Unit ID',
@@ -730,6 +1188,8 @@ class _AdsConfigScreenState extends State<AdsConfigScreen> {
                 const SizedBox(height: 18),
                 _pacingField(
                   controller: _interstitialCooldown,
+                  keyName: 'interstitialCooldownS',
+                  rcKey: '${_rcPrefix}_interstitial_cooldown_s',
                   label: 'Interstitial Cooldown',
                   hint: '${d.interstitialCooldownS} s',
                   presets: [45, 60, 90, 120],
@@ -737,6 +1197,8 @@ class _AdsConfigScreenState extends State<AdsConfigScreen> {
                 const SizedBox(height: 16),
                 _pacingField(
                   controller: _interstitialMinSession,
+                  keyName: 'interstitialMinSessionS',
+                  rcKey: '${_rcPrefix}_interstitial_min_session_s',
                   label: 'Initial Session Grace Period',
                   hint: '${d.interstitialMinSessionS} s',
                   presets: [15, 30, 45, 60],
@@ -744,6 +1206,8 @@ class _AdsConfigScreenState extends State<AdsConfigScreen> {
                 const SizedBox(height: 16),
                 _pacingField(
                   controller: _appOpenCooldown,
+                  keyName: 'appOpenCooldownS',
+                  rcKey: '${_rcPrefix}_app_open_cooldown_s',
                   label: 'App Open Ad Cooldown',
                   hint: '${d.appOpenCooldownS} s',
                   presets: [60, 120, 240, 360],
@@ -796,6 +1260,8 @@ class _AdsConfigScreenState extends State<AdsConfigScreen> {
 
   Widget _adUnitField({
     required TextEditingController controller,
+    required String keyName,
+    required String rcKey,
     required String formatTag,
     required IconData icon,
     required String label,
@@ -815,10 +1281,18 @@ class _AdsConfigScreenState extends State<AdsConfigScreen> {
               Icon(icon, size: 14, color: theme.colorScheme.primary),
               const SizedBox(width: 6),
               Expanded(
-                child: Text(
-                  label,
-                  style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
-                  overflow: TextOverflow.ellipsis,
+                child: Wrap(
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  spacing: 6,
+                  runSpacing: 4,
+                  children: [
+                    Text(
+                      label,
+                      style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
+                    ),
+                    _KeyBadge(keyName: keyName),
+                    _RcKeyBadge(rcKey: rcKey),
+                  ],
                 ),
               ),
               const SizedBox(width: 6),
@@ -877,6 +1351,8 @@ class _AdsConfigScreenState extends State<AdsConfigScreen> {
 
   Widget _pacingField({
     required TextEditingController controller,
+    required String keyName,
+    required String rcKey,
     required String label,
     required String hint,
     required List<int> presets,
@@ -884,9 +1360,18 @@ class _AdsConfigScreenState extends State<AdsConfigScreen> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text(
-          label,
-          style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
+        Wrap(
+          crossAxisAlignment: WrapCrossAlignment.center,
+          spacing: 6,
+          runSpacing: 4,
+          children: [
+            Text(
+              label,
+              style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
+            ),
+            _KeyBadge(keyName: keyName),
+            _RcKeyBadge(rcKey: rcKey),
+          ],
         ),
         const SizedBox(height: 6),
         TextField(
@@ -942,6 +1427,177 @@ class _AdsConfigScreenState extends State<AdsConfigScreen> {
           ],
         ),
       ],
+    );
+  }
+}
+
+/// A compact, interactive badge showing a configuration key name with click-to-copy.
+class _KeyBadge extends StatelessWidget {
+  final String keyName;
+
+  const _KeyBadge({
+    required this.keyName,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final isDark = theme.brightness == Brightness.dark;
+
+    return Tooltip(
+      message: 'Firestore Key: "$keyName"\n(Click to copy)',
+      waitDuration: const Duration(milliseconds: 300),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(4),
+        onTap: () {
+          Clipboard.setData(ClipboardData(text: keyName));
+          ScaffoldMessenger.of(context).hideCurrentSnackBar();
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(
+              content: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  const Icon(Icons.copy_rounded, color: Colors.white, size: 14),
+                  const SizedBox(width: 8),
+                  Text('Copied key "$keyName" to clipboard'),
+                ],
+              ),
+              duration: const Duration(seconds: 1),
+              behavior: SnackBarBehavior.floating,
+              width: 320,
+            ),
+          );
+        },
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+          decoration: BoxDecoration(
+            color: isDark
+                ? theme.colorScheme.surfaceContainerHighest.withValues(alpha: 0.6)
+                : theme.colorScheme.surfaceContainerHighest.withValues(alpha: 0.8),
+            borderRadius: BorderRadius.circular(4),
+            border: Border.all(
+              color: theme.colorScheme.outlineVariant.withValues(alpha: 0.6),
+              width: 0.8,
+            ),
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(
+                'key: ',
+                style: TextStyle(
+                  fontSize: 10,
+                  color: theme.colorScheme.outline,
+                  fontWeight: FontWeight.w500,
+                ),
+              ),
+              Text(
+                keyName,
+                style: TextStyle(
+                  fontSize: 10.5,
+                  fontFamily: 'monospace',
+                  fontWeight: FontWeight.w600,
+                  color: theme.colorScheme.primary,
+                ),
+              ),
+              const SizedBox(width: 4),
+              Icon(
+                Icons.copy_rounded,
+                size: 10,
+                color: theme.colorScheme.outline,
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// A compact, interactive badge showing the Firebase Remote Config key with click-to-copy.
+class _RcKeyBadge extends StatelessWidget {
+  final String rcKey;
+
+  const _RcKeyBadge({required this.rcKey});
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final isDark = theme.brightness == Brightness.dark;
+    final orangeColor = isDark ? Colors.orangeAccent : Colors.orange.shade800;
+
+    return Tooltip(
+      message: 'Firebase Remote Config Key: "$rcKey"\nClick to copy for Firebase Console',
+      waitDuration: const Duration(milliseconds: 300),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(4),
+        onTap: () {
+          Clipboard.setData(ClipboardData(text: rcKey));
+          ScaffoldMessenger.of(context).hideCurrentSnackBar();
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(
+              content: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  const Icon(Icons.cloud_done_rounded, color: Colors.white, size: 14),
+                  const SizedBox(width: 8),
+                  Text('Copied Remote Config key "$rcKey" to clipboard'),
+                ],
+              ),
+              duration: const Duration(seconds: 1),
+              behavior: SnackBarBehavior.floating,
+              width: 360,
+            ),
+          );
+        },
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 2),
+          decoration: BoxDecoration(
+            color: isDark
+                ? Colors.orange.withValues(alpha: 0.12)
+                : Colors.orange.withValues(alpha: 0.08),
+            borderRadius: BorderRadius.circular(4),
+            border: Border.all(
+              color: orangeColor.withValues(alpha: 0.35),
+              width: 0.8,
+            ),
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(
+                Icons.cloud_outlined,
+                size: 10,
+                color: orangeColor,
+              ),
+              const SizedBox(width: 3),
+              Text(
+                'RC: ',
+                style: TextStyle(
+                  fontSize: 9.5,
+                  color: orangeColor,
+                  fontWeight: FontWeight.bold,
+                ),
+              ),
+              Text(
+                rcKey,
+                style: TextStyle(
+                  fontSize: 10,
+                  fontFamily: 'monospace',
+                  fontWeight: FontWeight.w600,
+                  color: orangeColor,
+                ),
+              ),
+              const SizedBox(width: 4),
+              Icon(
+                Icons.copy_rounded,
+                size: 9.5,
+                color: orangeColor.withValues(alpha: 0.8),
+              ),
+            ],
+          ),
+        ),
+      ),
     );
   }
 }

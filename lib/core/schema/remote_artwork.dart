@@ -59,8 +59,12 @@ class RemoteArtwork {
 
   /// The [minAppVersion] value [art] requires, or null when any build can
   /// render it.
-  static String? requiredMinAppVersion(PixelArt art) =>
-      art.isSplit || art.gridWidth != art.gridHeight
-          ? splitMinAppVersion
-          : null;
+  static String? requiredMinAppVersion(PixelArt art, {String? flavorId}) {
+    if (flavorId != null && flavorId != 'original') {
+      return null;
+    }
+    return art.isSplit || art.gridWidth != art.gridHeight
+        ? splitMinAppVersion
+        : null;
+  }
 }

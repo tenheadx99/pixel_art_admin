@@ -54,13 +54,13 @@ const List<Flavor> kFlavors = [
   Flavor(
     id: 'bible',
     displayName: 'Bible Pixels',
-    androidAppId: 'com.tenhead.biblepixels',
+    androidAppId: 'com.tenhead.bible',
     brandColor: Color(0xFF1A3FA8),
   ),
   Flavor(
     id: 'stitch',
-    displayName: 'Suit Stitch',
-    androidAppId: 'com.tenhead.crossstitch',
+    displayName: 'Cross Stitch',
+    androidAppId: 'com.tenhead.craftcolor',
     brandColor: Color(0xFFC2185B),
   ),
 ];
