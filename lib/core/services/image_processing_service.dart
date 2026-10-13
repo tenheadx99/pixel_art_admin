@@ -1,3 +1,4 @@
+import 'dart:math' as math;
 import 'dart:ui' as ui;
 import 'dart:typed_data';
 import 'package:flutter/services.dart' show rootBundle;
@@ -10,6 +11,29 @@ import 'package:image/image.dart' as img;
 /// BOX/average downscale, 32-step per-channel quantization, top-N colors,
 /// alpha < 128 = empty cell, +16 half-step brightening when mapping back.
 class ImageProcessingService {
+  /// Calculates the perceptual difference between two RGB colors (0xRRGGBB)
+  /// using the human-eye weighted Redmean color distance metric.
+  static double redmeanDistance(int rgbA, int rgbB) {
+    final r1 = (rgbA >> 16) & 0xFF;
+    final g1 = (rgbA >> 8) & 0xFF;
+    final b1 = rgbA & 0xFF;
+
+    final r2 = (rgbB >> 16) & 0xFF;
+    final g2 = (rgbB >> 8) & 0xFF;
+    final b2 = rgbB & 0xFF;
+
+    final rMean = (r1 + r2) / 2.0;
+    final dr = (r1 - r2).toDouble();
+    final dg = (g1 - g2).toDouble();
+    final db = (b1 - b2).toDouble();
+
+    final weightR = 2.0 + (rMean / 256.0);
+    const weightG = 4.0;
+    final weightB = 2.0 + ((255.0 - rMean) / 256.0);
+
+    return math.sqrt(weightR * dr * dr + weightG * dg * dg + weightB * db * db);
+  }
+
   Future<ui.Image> decodeImageBytes(Uint8List bytes) async {
     final codec = await ui.instantiateImageCodec(bytes);
     final frame = await codec.getNextFrame();
@@ -35,7 +59,11 @@ class ImageProcessingService {
     );
   }
 
-  Map<int, int> quantizeColors(img.Image image, int maxColors) {
+  Map<int, int> quantizeColors(
+    img.Image image,
+    int maxColors, {
+    double minDistance = 0.0,
+  }) {
     final colorCounts = <int, int>{};
     for (var y = 0; y < image.height; y++) {
       for (var x = 0; x < image.width; x++) {
@@ -54,7 +82,25 @@ class ImageProcessingService {
     }
     final sorted = colorCounts.entries.toList()
       ..sort((a, b) => b.value.compareTo(a.value));
-    final topColors = sorted.take(maxColors).toList();
+
+    final topColors = <MapEntry<int, int>>[];
+    for (final entry in sorted) {
+      final color = entry.key;
+      if (minDistance > 0 && topColors.isNotEmpty) {
+        final isDuplicate = topColors.any((selected) =>
+            redmeanDistance(selected.key, color) < minDistance);
+        if (isDuplicate) continue;
+      }
+      topColors.add(entry);
+      if (topColors.length == maxColors) break;
+    }
+
+    // Fallback: If image has fewer distinct colors under the threshold,
+    // take from sorted to ensure palette is not empty.
+    if (topColors.isEmpty) {
+      topColors.addAll(sorted.take(maxColors));
+    }
+
     final colorMap = <int, int>{};
     for (var i = 0; i < topColors.length; i++) {
       colorMap[topColors[i].key] = i + 1;
@@ -99,16 +145,10 @@ class ImageProcessingService {
   }
 
   int _nearestColorNumber(Map<int, int> colorMap, int quantized) {
-    final r = (quantized >> 16) & 0xFF;
-    final g = (quantized >> 8) & 0xFF;
-    final b = quantized & 0xFF;
     var best = 0;
-    var bestDist = 1 << 30;
+    var bestDist = double.infinity;
     for (final entry in colorMap.entries) {
-      final dr = r - ((entry.key >> 16) & 0xFF);
-      final dg = g - ((entry.key >> 8) & 0xFF);
-      final db = b - (entry.key & 0xFF);
-      final dist = dr * dr + dg * dg + db * db;
+      final dist = redmeanDistance(quantized, entry.key);
       if (dist < bestDist) {
         bestDist = dist;
         best = entry.value;

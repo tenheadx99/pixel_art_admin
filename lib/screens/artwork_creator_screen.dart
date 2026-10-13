@@ -9,6 +9,7 @@ import 'package:provider/provider.dart';
 
 import '../core/models/pixel_art.dart';
 import '../core/rendering/art_preview_painter.dart';
+import '../core/rendering/numbered_grid_overlay_painter.dart';
 import '../core/schema/firestore_paths.dart';
 import '../core/schema/remote_artwork.dart';
 import '../services/catalog_service.dart';
@@ -16,7 +17,10 @@ import '../services/converter_service.dart';
 import '../state/admin_state.dart';
 import '../widgets/art_preview.dart';
 import '../widgets/artwork_preview_dialog.dart';
+import '../widgets/color_picker_dialog.dart';
+import '../widgets/curtain_compare_slider.dart';
 import '../widgets/image_crop_dialog.dart';
+
 
 /// Upload one or many PNGs/JPGs, tune grid size and color count with a live
 /// preview (same quantization as the app's photo importer), optionally merge
@@ -54,8 +58,17 @@ class _ArtworkCreatorScreenState extends State<ArtworkCreatorScreen> {
   bool _publishing = false;
   Timer? _debounce;
 
-  /// Palette number picked as the merge source (tap another color to merge).
-  int? _mergeFrom;
+  /// Palette number currently selected to highlight cells & inspect.
+  int? _selectedColor;
+
+  /// When true, next tapped color swatch absorbs `_selectedColor`.
+  bool _mergeMode = false;
+
+  /// Undo and redo history stacks for palette edits on `_preview`.
+  static const int _undoCap = 50;
+  final List<PixelArt> _undo = [];
+  final List<PixelArt> _redo = [];
+
 
   // Grid sizes the app supports plus larger showcase sizes; 128 caps the
   // Firestore doc at ~48 KB and the main-thread conversion stall. Larger art
@@ -133,13 +146,48 @@ class _ArtworkCreatorScreenState extends State<ArtworkCreatorScreen> {
   double _maxColors = 16;
   double _brightness = 0.0;
   double _contrast = 0.0;
+  double _saturation = 0.0;
   int _difficulty = 1;
   bool _isPremium = false;
   bool _publishAsDraft = false;
   bool _removeWhiteBg = false;
+  bool _floodFillBg = true;
+  double _bgTolerance = 25.0;
+  DitherMode _ditherMode = DitherMode.none;
+  double _ditherIntensity = 0.8;
+  bool _deduplicateColors = true;
+  double _deduplicateThreshold = ConverterService.defaultSimilarColorThreshold;
+
+  // Seasonal availability window
+  bool _isSeasonal = false;
+  DateTime? _availableFrom;
+  DateTime? _availableUntil;
+
+  // Phase 3: Grid, Numbers & Player View Overlay Toggles
+  bool _showGridLines = false;
+  bool _showNumbers = false;
+  bool _uncoloredPlayerView = false;
 
   final _diamondCost = TextEditingController(text: '100');
-  int _previewTab = 0; // 0 = Pixel Art, 1 = Reference, 2 = Side-by-Side
+  int _previewTab = 0; // 0 = Pixel Art, 1 = Reference, 2 = Side-by-Side, 3 = Curtain Split
+
+  bool _isPresetActive(ColorPreset preset) {
+    return (_brightness - preset.brightness).abs() < 0.01 &&
+        (_contrast - preset.contrast).abs() < 0.01 &&
+        (_saturation - preset.saturation).abs() < 0.01;
+  }
+
+  void _applyColorPreset(ColorPreset preset) {
+    setState(() {
+      _brightness = preset.brightness;
+      _contrast = preset.contrast;
+      _saturation = preset.saturation;
+    });
+    _scheduleConvert();
+  }
+
+  static String _formatDate(DateTime d) =>
+      '${d.year}-${d.month.toString().padLeft(2, '0')}-${d.day.toString().padLeft(2, '0')}';
 
   void _startNewArtwork() {
     setState(() {
@@ -147,7 +195,10 @@ class _ArtworkCreatorScreenState extends State<ArtworkCreatorScreen> {
       _preview = null;
       _selected = 0;
       _nameEditor.clear();
-      _mergeFrom = null;
+      _selectedColor = null;
+      _mergeMode = false;
+      _undo.clear();
+      _redo.clear();
       _convertError = null;
     });
     ArtPreviewPainter.clearCache();
@@ -209,7 +260,10 @@ class _ArtworkCreatorScreenState extends State<ArtworkCreatorScreen> {
   void _select(int index) {
     _selected = index;
     _nameEditor.text = _queue[index].name;
-    _mergeFrom = null;
+    _selectedColor = null;
+    _mergeMode = false;
+    _undo.clear();
+    _redo.clear();
   }
 
   /// Debounced so slider drags don't re-run main-thread quantization per tick.
@@ -218,7 +272,8 @@ class _ArtworkCreatorScreenState extends State<ArtworkCreatorScreen> {
     if (_current == null) return;
     setState(() {
       _converting = true;
-      _mergeFrom = null;
+      _selectedColor = null;
+      _mergeMode = false;
     });
     _debounce = Timer(
       immediate ? Duration.zero : const Duration(milliseconds: 350),
@@ -237,9 +292,14 @@ class _ArtworkCreatorScreenState extends State<ArtworkCreatorScreen> {
       if (mounted) {
         setState(() {
           _preview = art;
+          _undo.clear();
+          _redo.clear();
+          _selectedColor = null;
+          _mergeMode = false;
           _convertError = null;
         });
       }
+
     } catch (e) {
       // Shown persistently in the preview area — a transient snackbar is too
       // easy to miss, leaving the preview inexplicably blank.
@@ -256,6 +316,7 @@ class _ArtworkCreatorScreenState extends State<ArtworkCreatorScreen> {
 
   PixelArt _convertOne(_QueuedImage item, {required String id}) {
     final (gridWidth, gridHeight) = _targetDims;
+    final cost = _isPremium ? int.tryParse(_diamondCost.text.trim()) : null;
     return _converter.convert(
       bytes: item.bytes,
       id: id,
@@ -268,11 +329,20 @@ class _ArtworkCreatorScreenState extends State<ArtworkCreatorScreen> {
       cropRect: item.cropRect,
       brightness: _brightness,
       contrast: _contrast,
+      saturation: _saturation,
       category: _category.text.trim().isEmpty ? 'General' : _category.text.trim(),
       difficulty: _difficulty,
       isPremium: _isPremium,
-      diamondCost: _isPremium ? (int.tryParse(_diamondCost.text) ?? 100) : null,
+      diamondCost: cost,
+      availableFrom: _isSeasonal ? _availableFrom : null,
+      availableUntil: _isSeasonal ? _availableUntil : null,
       removeWhiteBackground: _removeWhiteBg,
+      floodFillBackground: _floodFillBg,
+      bgTolerance: _bgTolerance,
+      ditherMode: _ditherMode,
+      ditherIntensity: _ditherIntensity,
+      deduplicateColors: _deduplicateColors,
+      deduplicateThreshold: _deduplicateThreshold,
     );
   }
 
@@ -317,21 +387,544 @@ class _ArtworkCreatorScreenState extends State<ArtworkCreatorScreen> {
     );
   }
 
-  void _mergeColor(int number) {
+  static String _hexOf(Color c) {
+    final argb = c.toARGB32();
+    return (argb & 0xFFFFFF).toRadixString(16).padLeft(6, '0').toUpperCase();
+  }
+
+  void _applyPaletteEdit(PixelArt next) {
+    if (identical(next, _preview)) return;
+    setState(() {
+      if (_preview != null) {
+        _undo.add(_preview!);
+        if (_undo.length > _undoCap) _undo.removeAt(0);
+      }
+      _redo.clear();
+      _preview = next;
+      _mergeMode = false;
+      if (_selectedColor != null && !next.colorMap.containsKey(_selectedColor)) {
+        _selectedColor = null;
+      }
+    });
+  }
+
+  void _undoPaletteEdit() {
+    if (_undo.isEmpty || _preview == null) return;
+    setState(() {
+      _redo.add(_preview!);
+      _preview = _undo.removeLast();
+      _mergeMode = false;
+      if (_selectedColor != null && !_preview!.colorMap.containsKey(_selectedColor)) {
+        _selectedColor = null;
+      }
+    });
+  }
+
+  void _redoPaletteEdit() {
+    if (_redo.isEmpty || _preview == null) return;
+    setState(() {
+      _undo.add(_preview!);
+      _preview = _redo.removeLast();
+      _mergeMode = false;
+      if (_selectedColor != null && !_preview!.colorMap.containsKey(_selectedColor)) {
+        _selectedColor = null;
+      }
+    });
+  }
+
+  void _onSwatchTap(int number) {
     final preview = _preview;
     if (preview == null) return;
-    if (_mergeFrom == null) {
-      setState(() => _mergeFrom = number);
-      return;
-    }
-    if (_mergeFrom == number) {
-      setState(() => _mergeFrom = null);
+    if (_mergeMode && _selectedColor != null) {
+      if (number == _selectedColor) {
+        setState(() => _mergeMode = false); // Cancel merge
+        return;
+      }
+      final merged = ConverterService.mergeColors(preview, _selectedColor!, number);
+      _applyPaletteEdit(merged);
+      setState(() => _selectedColor = number);
       return;
     }
     setState(() {
-      _preview = ConverterService.mergeColors(preview, _mergeFrom!, number);
-      _mergeFrom = null;
+      _selectedColor = _selectedColor == number ? null : number;
+      _mergeMode = false;
     });
+  }
+
+  Future<void> _replaceSelectedColor() async {
+    final preview = _preview;
+    final number = _selectedColor;
+    if (preview == null || number == null) return;
+    final current = preview.colorMap[number];
+    if (current == null) return;
+    final picked = await ColorPickerDialog.show(context, initial: current);
+    if (picked == null) return;
+    _applyPaletteEdit(ConverterService.replaceColor(preview, number, picked));
+  }
+
+  Future<void> _removeSelectedColor() async {
+    final preview = _preview;
+    final number = _selectedColor;
+    if (preview == null || number == null || preview.colorMap.length <= 1) return;
+    final count = ConverterService.usageCounts(preview)[number] ?? 0;
+    if (count > 20) {
+      final ok = await showDialog<bool>(
+        context: context,
+        builder: (context) => AlertDialog(
+          title: Text('Remove color $number?'),
+          content: Text(
+              '$count cells become empty (transparent). You can undo this afterwards.'),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(context, false),
+              child: const Text('Cancel'),
+            ),
+            FilledButton(
+              style: FilledButton.styleFrom(
+                backgroundColor: Theme.of(context).colorScheme.error,
+                foregroundColor: Theme.of(context).colorScheme.onError,
+              ),
+              onPressed: () => Navigator.pop(context, true),
+              child: const Text('Remove'),
+            ),
+          ],
+        ),
+      );
+      if (ok != true) return;
+    }
+    _applyPaletteEdit(ConverterService.removeColor(preview, number));
+  }
+
+  Future<void> _autoMergeDialog() async {
+    final preview = _preview;
+    if (preview == null || preview.colorMap.length <= 1) return;
+    var threshold = 24.0;
+    var after = ConverterService.mergeSimilar(preview, threshold).colorMap.length;
+    final apply = await showDialog<bool>(
+      context: context,
+      builder: (context) => StatefulBuilder(
+        builder: (context, setLocal) => AlertDialog(
+          title: const Text('Auto-merge similar colors'),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Text('Merges palette colors closer than the threshold, '
+                  'keeping the more-used color of each pair.'),
+              const SizedBox(height: 12),
+              Text('Threshold: ${threshold.round()} (RGB distance)'),
+              Slider(
+                value: threshold,
+                min: 4,
+                max: 96,
+                divisions: 23,
+                label: '${threshold.round()}',
+                onChanged: (v) => setLocal(() => threshold = v),
+                onChangeEnd: (v) => setLocal(() {
+                  after = ConverterService.mergeSimilar(preview, v).colorMap.length;
+                }),
+              ),
+              Text(
+                '${preview.colorMap.length} colors → $after colors',
+                style: const TextStyle(fontWeight: FontWeight.w700),
+              ),
+            ],
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(context, false),
+              child: const Text('Cancel'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(context, true),
+              child: const Text('Merge'),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (apply != true || _preview == null) return;
+    final merged = ConverterService.mergeSimilar(_preview!, threshold);
+    if (merged.colorMap.length == _preview!.colorMap.length) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('No colors close enough to merge at this threshold')),
+        );
+      }
+      return;
+    }
+    _applyPaletteEdit(merged);
+  }
+
+  void _compactPalette() {
+    final preview = _preview;
+    if (preview == null) return;
+    final compacted = ConverterService.compactPalette(preview);
+    if (identical(compacted, preview)) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Palette is already compact (1..N)')),
+      );
+      return;
+    }
+    _applyPaletteEdit(compacted);
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(content: Text('Palette renumbered 1–${compacted.colorMap.length}')),
+    );
+  }
+
+  void _cleanOrphanPixels() {
+    final preview = _preview;
+    if (preview == null) return;
+    final orphansBefore = ConverterService.countOrphanPixels(preview);
+    if (orphansBefore == 0) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('No orphan pixels detected')),
+      );
+      return;
+    }
+    final cleaned = ConverterService.despeckle(preview);
+    final orphansAfter = ConverterService.countOrphanPixels(cleaned);
+    final removed = orphansBefore - orphansAfter;
+    _applyPaletteEdit(cleaned);
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text('Cleaned $removed orphan pixel(s)'),
+        duration: const Duration(seconds: 2),
+      ),
+    );
+  }
+
+  void _mergeSimilarColorPair(int colorA, int colorB) {
+    final preview = _preview;
+    if (preview == null) return;
+    final counts = ConverterService.usageCounts(preview);
+    final keep = (counts[colorA] ?? 0) >= (counts[colorB] ?? 0) ? colorA : colorB;
+    final drop = keep == colorA ? colorB : colorA;
+    final merged = ConverterService.mergeColors(preview, drop, keep);
+    _applyPaletteEdit(merged);
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text('Merged color #$drop into #$keep'),
+        duration: const Duration(seconds: 2),
+      ),
+    );
+  }
+
+  void _mergeAllSimilarColors() {
+    final preview = _preview;
+    if (preview == null) return;
+    final merged = ConverterService.mergeSimilar(
+      preview,
+      ConverterService.defaultSimilarColorThreshold,
+    );
+    final countBefore = preview.colorMap.length;
+    final countAfter = merged.colorMap.length;
+    final mergedCount = countBefore - countAfter;
+    if (mergedCount <= 0) return;
+    _applyPaletteEdit(merged);
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text('Merged $mergedCount similar color(s)'),
+        duration: const Duration(seconds: 2),
+      ),
+    );
+  }
+
+  Widget? _buildGridNumbersOverlay(PixelArt art) {
+    final hasNumberedOverlay =
+        _showGridLines || _showNumbers || _uncoloredPlayerView;
+    final hasSplit = art.isSplit;
+    if (!hasNumberedOverlay && !hasSplit) return null;
+
+    return IgnorePointer(
+      child: Stack(
+        fit: StackFit.expand,
+        children: [
+          if (hasNumberedOverlay)
+            CustomPaint(
+              painter: NumberedGridOverlayPainter(
+                art: art,
+                showGridLines: _showGridLines,
+                showNumbers: _showNumbers,
+                uncoloredPlayerView: _uncoloredPlayerView,
+                highlightedColor: _selectedColor,
+              ),
+            ),
+          if (hasSplit)
+            CustomPaint(
+              painter: _TileBoundaryPainter(
+                partsX: art.partsX,
+                partsY: art.partsY,
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildPlayabilityAuditCard(BuildContext context, PixelArt preview) {
+    final scheme = Theme.of(context).colorScheme;
+    final audit = ConverterService.estimatePlayability(preview);
+    final orphanCount = ConverterService.countOrphanPixels(preview);
+    final similarPairs =
+        ConverterService.findSimilarColorPairs(preview);
+
+    final suggestedDiffName = switch (audit.suggestedDifficulty) {
+      1 => 'Easy',
+      2 => 'Medium',
+      3 => 'Hard',
+      _ => 'Custom',
+    };
+    final currentDiffName = switch (_difficulty) {
+      1 => 'Easy',
+      2 => 'Medium',
+      3 => 'Hard',
+      _ => 'Custom',
+    };
+
+    final hasIssues = orphanCount > 0 || similarPairs.isNotEmpty;
+
+    return Container(
+      margin: const EdgeInsets.only(top: 14),
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: scheme.surfaceContainerHighest.withValues(alpha: 0.35),
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(
+          color: hasIssues
+              ? Colors.amber.shade700.withValues(alpha: 0.4)
+              : scheme.outlineVariant,
+        ),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          // Header with status indicator
+          Row(
+            children: [
+              Icon(
+                hasIssues
+                    ? Icons.health_and_safety_outlined
+                    : Icons.verified_outlined,
+                size: 16,
+                color: hasIssues ? Colors.amber.shade800 : Colors.green.shade700,
+              ),
+              const SizedBox(width: 6),
+              Text(
+                'Playability & Quality Audit',
+                style: Theme.of(context).textTheme.labelLarge?.copyWith(
+                      fontWeight: FontWeight.w700,
+                    ),
+              ),
+              const Spacer(),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                decoration: BoxDecoration(
+                  color: hasIssues
+                      ? Colors.amber.withValues(alpha: 0.15)
+                      : Colors.green.withValues(alpha: 0.15),
+                  borderRadius: BorderRadius.circular(10),
+                ),
+                child: Text(
+                  hasIssues ? 'Needs Attention' : 'Optimal',
+                  style: TextStyle(
+                    fontSize: 11,
+                    fontWeight: FontWeight.w700,
+                    color:
+                        hasIssues ? Colors.amber.shade900 : Colors.green.shade800,
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 10),
+
+          // 1. Playtime & Difficulty recommendation
+          Row(
+            children: [
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        Icon(Icons.schedule_rounded,
+                            size: 14, color: scheme.onSurfaceVariant),
+                        const SizedBox(width: 4),
+                        Text(
+                          'Est. Playtime: ${audit.minMinutes}–${audit.maxMinutes} mins',
+                          style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                                fontWeight: FontWeight.w600,
+                              ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      'Suggested Difficulty: $suggestedDiffName (Current: $currentDiffName)',
+                      style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                            color: scheme.onSurfaceVariant,
+                          ),
+                    ),
+                  ],
+                ),
+              ),
+              if (_difficulty != audit.suggestedDifficulty)
+                FilledButton.tonal(
+                  style: FilledButton.styleFrom(
+                    visualDensity: VisualDensity.compact,
+                    padding:
+                        const EdgeInsets.symmetric(horizontal: 10, vertical: 0),
+                  ),
+                  onPressed: () {
+                    setState(() {
+                      _difficulty = audit.suggestedDifficulty;
+                      if (_preview != null) {
+                        _preview = _preview!.copyWith(
+                          difficulty: audit.suggestedDifficulty,
+                        );
+                      }
+                    });
+                  },
+                  child: Text('Set $suggestedDiffName'),
+                ),
+            ],
+          ),
+          const Divider(height: 16),
+
+          // 2. Orphan pixel analysis
+          Row(
+            children: [
+              Icon(
+                orphanCount > 0
+                    ? Icons.warning_amber_rounded
+                    : Icons.check_circle_outline_rounded,
+                size: 16,
+                color:
+                    orphanCount > 0 ? Colors.orange.shade800 : Colors.green.shade700,
+              ),
+              const SizedBox(width: 6),
+              Expanded(
+                child: Text(
+                  orphanCount > 0
+                      ? '$orphanCount isolated orphan pixel(s) — stray single dots'
+                      : '0 orphan pixels — clean connected patches',
+                  style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                        color: orphanCount > 0
+                            ? Colors.orange.shade900
+                            : scheme.onSurface,
+                        fontWeight: orphanCount > 0
+                            ? FontWeight.w600
+                            : FontWeight.normal,
+                      ),
+                ),
+              ),
+              if (orphanCount > 0)
+                FilledButton.icon(
+                  style: FilledButton.styleFrom(
+                    visualDensity: VisualDensity.compact,
+                    padding:
+                        const EdgeInsets.symmetric(horizontal: 8, vertical: 0),
+                    backgroundColor: Colors.orange.shade800,
+                    foregroundColor: Colors.white,
+                  ),
+                  icon: const Icon(Icons.auto_fix_high_rounded, size: 14),
+                  label: const Text('Despeckle'),
+                  onPressed: _cleanOrphanPixels,
+                ),
+            ],
+          ),
+
+          // 3. Similar color pairs analysis
+          if (similarPairs.isNotEmpty) ...[
+            const Divider(height: 16),
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Icon(Icons.palette_outlined,
+                    size: 16, color: Colors.amber.shade900),
+                const SizedBox(width: 6),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        children: [
+                          Expanded(
+                            child: Text(
+                              '${similarPairs.length} visually indistinguishable color pair(s):',
+                              style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                                    fontWeight: FontWeight.w600,
+                                    color: Colors.amber.shade900,
+                                  ),
+                            ),
+                          ),
+                          FilledButton.icon(
+                            style: FilledButton.styleFrom(
+                              visualDensity: VisualDensity.compact,
+                              padding: const EdgeInsets.symmetric(
+                                  horizontal: 8, vertical: 0),
+                              backgroundColor: Colors.amber.shade800,
+                              foregroundColor: Colors.white,
+                            ),
+                            icon: const Icon(Icons.merge_type_rounded, size: 14),
+                            label: const Text('Merge All'),
+                            onPressed: _mergeAllSimilarColors,
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 6),
+                      Wrap(
+                        spacing: 8,
+                        runSpacing: 6,
+                        children: [
+                          for (final pair in similarPairs.take(4))
+                            ActionChip(
+                              avatar: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Container(
+                                    width: 10,
+                                    height: 10,
+                                    decoration: BoxDecoration(
+                                      color: preview.colorMap[pair.colorA] ??
+                                          Colors.transparent,
+                                      shape: BoxShape.circle,
+                                    ),
+                                  ),
+                                  const SizedBox(width: 2),
+                                  Container(
+                                    width: 10,
+                                    height: 10,
+                                    decoration: BoxDecoration(
+                                      color: preview.colorMap[pair.colorB] ??
+                                          Colors.transparent,
+                                      shape: BoxShape.circle,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                              label: Text(
+                                '#${pair.colorA} & #${pair.colorB} (ΔE ${pair.distance.toStringAsFixed(1)}) — Merge',
+                                style: const TextStyle(fontSize: 11),
+                              ),
+                              visualDensity: VisualDensity.compact,
+                              padding:
+                                  const EdgeInsets.symmetric(horizontal: 4),
+                              onPressed: () => _mergeSimilarColorPair(
+                                  pair.colorA, pair.colorB),
+                            ),
+                        ],
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ],
+        ],
+      ),
+    );
   }
 
   String _slug(String name) => name
@@ -360,6 +953,8 @@ class _ArtworkCreatorScreenState extends State<ArtworkCreatorScreen> {
         PixelArt art;
         if (i == _selected && _preview != null) {
           final p = _preview!;
+          final cost =
+              _isPremium ? int.tryParse(_diamondCost.text.trim()) : null;
           art = PixelArt(
             id: id,
             name: item.name,
@@ -372,6 +967,9 @@ class _ArtworkCreatorScreenState extends State<ArtworkCreatorScreen> {
                 : _category.text.trim(),
             difficulty: _difficulty,
             isPremium: _isPremium,
+            diamondCost: cost,
+            availableFrom: _isSeasonal ? _availableFrom : null,
+            availableUntil: _isSeasonal ? _availableUntil : null,
             partsX: p.partsX,
             partsY: p.partsY,
           );
@@ -399,7 +997,10 @@ class _ArtworkCreatorScreenState extends State<ArtworkCreatorScreen> {
           _preview = null;
           _selected = 0;
           _nameEditor.clear();
-          _mergeFrom = null;
+          _selectedColor = null;
+          _mergeMode = false;
+          _undo.clear();
+          _redo.clear();
         });
         ArtPreviewPainter.clearCache();
       }
@@ -616,7 +1217,16 @@ class _ArtworkCreatorScreenState extends State<ArtworkCreatorScreen> {
               border: OutlineInputBorder(),
               isDense: true,
             ),
-            onChanged: (v) => _current?.name = v,
+            onChanged: (v) {
+              _current?.name = v;
+              if (_preview != null) {
+                setState(() {
+                  _preview = _preview!.copyWith(
+                    name: v.trim().isEmpty ? 'Untitled' : v.trim(),
+                  );
+                });
+              }
+            },
           ),
         ],
       ],
@@ -807,6 +1417,22 @@ class _ArtworkCreatorScreenState extends State<ArtworkCreatorScreen> {
             },
           ),
         ),
+        const SizedBox(height: 10),
+        Text('Color grading preset', style: Theme.of(context).textTheme.labelMedium),
+        const SizedBox(height: 6),
+        Wrap(
+          spacing: 6,
+          runSpacing: 6,
+          children: [
+            for (final preset in ColorPreset.values)
+              ChoiceChip(
+                label: Text(preset.label),
+                selected: _isPresetActive(preset),
+                onSelected: (_) => _applyColorPreset(preset),
+              ),
+          ],
+        ),
+        const SizedBox(height: 8),
         _sliderRow(
           context,
           label: 'Brightness',
@@ -851,17 +1477,183 @@ class _ArtworkCreatorScreenState extends State<ArtworkCreatorScreen> {
             },
           ),
         ),
+        _sliderRow(
+          context,
+          label: 'Saturation',
+          value: '${(_saturation * 100).round()}%',
+          onReset: _saturation == 0
+              ? null
+              : () {
+                  setState(() => _saturation = 0);
+                  _scheduleConvert();
+                },
+          slider: Slider(
+            value: _saturation,
+            min: -0.5,
+            max: 0.5,
+            divisions: 20,
+            label: '${(_saturation * 100).round()}%',
+            onChanged: (v) {
+              setState(() => _saturation = v);
+              _scheduleConvert();
+            },
+          ),
+        ),
+        const SizedBox(height: 12),
+        Text('Dithering', style: Theme.of(context).textTheme.labelMedium),
+        const SizedBox(height: 6),
+        SizedBox(
+          width: double.infinity,
+          child: SegmentedButton<DitherMode>(
+            style: const ButtonStyle(visualDensity: VisualDensity.compact),
+            segments: const [
+              ButtonSegment(
+                value: DitherMode.none,
+                label: Text('Flat'),
+                icon: Icon(Icons.crop_square_rounded, size: 14),
+              ),
+              ButtonSegment(
+                value: DitherMode.floydSteinberg,
+                label: Text('Smooth'),
+                icon: Icon(Icons.gradient_rounded, size: 14),
+              ),
+              ButtonSegment(
+                value: DitherMode.bayer,
+                label: Text('Retro'),
+                icon: Icon(Icons.grid_4x4_rounded, size: 14),
+              ),
+            ],
+            selected: {_ditherMode},
+            onSelectionChanged: (s) {
+              setState(() => _ditherMode = s.first);
+              _scheduleConvert();
+            },
+          ),
+        ),
+        if (_ditherMode != DitherMode.none) ...[
+          const SizedBox(height: 8),
+          _sliderRow(
+            context,
+            label: 'Dither intensity',
+            value: '${(_ditherIntensity * 100).round()}%',
+            onReset: _ditherIntensity == 0.8
+                ? null
+                : () {
+                    setState(() => _ditherIntensity = 0.8);
+                    _scheduleConvert();
+                  },
+            slider: Slider(
+              value: _ditherIntensity,
+              min: 0.1,
+              max: 1.0,
+              divisions: 18,
+              label: '${(_ditherIntensity * 100).round()}%',
+              onChanged: (v) {
+                setState(() => _ditherIntensity = v);
+                _scheduleConvert();
+              },
+            ),
+          ),
+        ],
+        const SizedBox(height: 12),
         SwitchListTile(
           contentPadding: EdgeInsets.zero,
-          title: const Text('Remove white background'),
+          title: const Text('Remove background'),
           subtitle:
-              const Text('Near-white pixels become empty cells (for JPGs)'),
+              const Text('Auto-detects background color and strips it to empty cells'),
           value: _removeWhiteBg,
           onChanged: (v) {
             setState(() => _removeWhiteBg = v);
             _scheduleConvert();
           },
         ),
+        if (_removeWhiteBg)
+          Container(
+            margin: const EdgeInsets.only(top: 4, bottom: 8),
+            padding: const EdgeInsets.all(12),
+            decoration: BoxDecoration(
+              color: Theme.of(context)
+                  .colorScheme
+                  .surfaceContainerHighest
+                  .withValues(alpha: 0.5),
+              borderRadius: BorderRadius.circular(10),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                SwitchListTile(
+                  contentPadding: EdgeInsets.zero,
+                  title: const Text('Edge-inward only (flood fill)'),
+                  subtitle: const Text(
+                      'Strips from outer borders inward; preserves interior regions of similar color'),
+                  value: _floodFillBg,
+                  onChanged: (v) {
+                    setState(() => _floodFillBg = v);
+                    _scheduleConvert();
+                  },
+                ),
+                _sliderRow(
+                  context,
+                  label: 'Color tolerance',
+                  value: '${_bgTolerance.round()}',
+                  onReset: _bgTolerance == 25.0
+                      ? null
+                      : () {
+                          setState(() => _bgTolerance = 25.0);
+                          _scheduleConvert();
+                        },
+                  slider: Slider(
+                    value: _bgTolerance,
+                    min: 0,
+                    max: 100,
+                    divisions: 20,
+                    label: '${_bgTolerance.round()}',
+                    onChanged: (v) {
+                      setState(() => _bgTolerance = v);
+                      _scheduleConvert();
+                    },
+                  ),
+                ),
+              ],
+            ),
+          ),
+        const SizedBox(height: 12),
+        SwitchListTile(
+          contentPadding: EdgeInsets.zero,
+          title: const Text('Deduplicate similar colors'),
+          subtitle: const Text(
+              'Treats near-identical shades as a single color to keep palette distinct'),
+          value: _deduplicateColors,
+          onChanged: (v) {
+            setState(() => _deduplicateColors = v);
+            _scheduleConvert();
+          },
+        ),
+        if (_deduplicateColors)
+          _sliderRow(
+            context,
+            label: 'Similarity tolerance',
+            value: '${_deduplicateThreshold.round()}',
+            onReset: _deduplicateThreshold ==
+                    ConverterService.defaultSimilarColorThreshold
+                ? null
+                : () {
+                    setState(() => _deduplicateThreshold =
+                        ConverterService.defaultSimilarColorThreshold);
+                    _scheduleConvert();
+                  },
+            slider: Slider(
+              value: _deduplicateThreshold,
+              min: 20,
+              max: 90,
+              divisions: 70,
+              label: '${_deduplicateThreshold.round()}',
+              onChanged: (v) {
+                setState(() => _deduplicateThreshold = v);
+                _scheduleConvert();
+              },
+            ),
+          ),
       ],
     );
   }
@@ -882,6 +1674,15 @@ class _ArtworkCreatorScreenState extends State<ArtworkCreatorScreen> {
             border: OutlineInputBorder(),
             isDense: true,
           ),
+          onChanged: (v) {
+            if (_preview != null) {
+              setState(() {
+                _preview = _preview!.copyWith(
+                  category: v.trim().isEmpty ? 'General' : v.trim(),
+                );
+              });
+            }
+          },
         ),
         const SizedBox(height: 14),
         if (isMobile) ...[
@@ -896,8 +1697,12 @@ class _ArtworkCreatorScreenState extends State<ArtworkCreatorScreen> {
                 ButtonSegment(value: 3, label: Text('Hard')),
               ],
               selected: {_difficulty},
-              onSelectionChanged: (s) =>
-                  setState(() => _difficulty = s.first),
+              onSelectionChanged: (s) => setState(() {
+                _difficulty = s.first;
+                if (_preview != null) {
+                  _preview = _preview!.copyWith(difficulty: s.first);
+                }
+              }),
             ),
           ),
         ] else ...[
@@ -913,8 +1718,12 @@ class _ArtworkCreatorScreenState extends State<ArtworkCreatorScreen> {
                     ButtonSegment(value: 3, label: Text('Hard')),
                   ],
                   selected: {_difficulty},
-                  onSelectionChanged: (s) =>
-                      setState(() => _difficulty = s.first),
+                  onSelectionChanged: (s) => setState(() {
+                    _difficulty = s.first;
+                    if (_preview != null) {
+                      _preview = _preview!.copyWith(difficulty: s.first);
+                    }
+                  }),
                 ),
               ),
             ],
@@ -924,7 +1733,13 @@ class _ArtworkCreatorScreenState extends State<ArtworkCreatorScreen> {
           contentPadding: EdgeInsets.zero,
           title: const Text('Premium artwork'),
           value: _isPremium,
-          onChanged: (v) => setState(() => _isPremium = v),
+          onChanged: (v) => setState(() {
+            _isPremium = v;
+            if (_preview != null) {
+              final cost = v ? int.tryParse(_diamondCost.text.trim()) : null;
+              _preview = _preview!.copyWith(isPremium: v, diamondCost: cost);
+            }
+          }),
         ),
         if (_isPremium)
           Padding(
@@ -938,7 +1753,94 @@ class _ArtworkCreatorScreenState extends State<ArtworkCreatorScreen> {
                 border: OutlineInputBorder(),
                 isDense: true,
               ),
-              onChanged: (_) => _scheduleConvert(),
+              onChanged: (_) {
+                if (_preview != null && _isPremium) {
+                  final cost = int.tryParse(_diamondCost.text.trim());
+                  setState(() {
+                    _preview = _preview!.copyWith(diamondCost: cost);
+                  });
+                }
+              },
+            ),
+          ),
+        SwitchListTile(
+          contentPadding: EdgeInsets.zero,
+          title: const Text('Seasonal / Limited-time artwork'),
+          subtitle: Text(_isSeasonal && _availableFrom != null && _availableUntil != null
+              ? 'Active: ${_formatDate(_availableFrom!)} to ${_formatDate(_availableUntil!)}'
+              : 'Appears in catalog only between specified dates'),
+          value: _isSeasonal,
+          onChanged: (v) async {
+            if (v && (_availableFrom == null || _availableUntil == null)) {
+              final range = await showDateRangePicker(
+                context: context,
+                firstDate: DateTime.now().subtract(const Duration(days: 30)),
+                lastDate: DateTime.now().add(const Duration(days: 365 * 2)),
+                initialDateRange: DateTimeRange(
+                  start: DateTime.now(),
+                  end: DateTime.now().add(const Duration(days: 14)),
+                ),
+              );
+              if (range != null) {
+                setState(() {
+                  _isSeasonal = true;
+                  _availableFrom = range.start;
+                  _availableUntil = range.end;
+                  if (_preview != null) {
+                    _preview = _preview!.copyWith(
+                      availableFrom: range.start,
+                      availableUntil: range.end,
+                    );
+                  }
+                });
+              }
+            } else {
+              setState(() {
+                _isSeasonal = v;
+                if (!v) {
+                  _availableFrom = null;
+                  _availableUntil = null;
+                  if (_preview != null) {
+                    _preview = _preview!.copyWith(
+                      availableFrom: null,
+                      availableUntil: null,
+                    );
+                  }
+                }
+              });
+            }
+          },
+        ),
+        if (_isSeasonal && _availableFrom != null && _availableUntil != null)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 8),
+            child: OutlinedButton.icon(
+              icon: const Icon(Icons.date_range_rounded, size: 16),
+              label: Text(
+                  'Change dates (${_formatDate(_availableFrom!)} – ${_formatDate(_availableUntil!)})'),
+              onPressed: () async {
+                final range = await showDateRangePicker(
+                  context: context,
+                  firstDate: DateTime.now().subtract(const Duration(days: 30)),
+                  lastDate: DateTime.now().add(const Duration(days: 365 * 2)),
+                  initialDateRange: DateTimeRange(
+                    start: _availableFrom!,
+                    end: _availableUntil!,
+                  ),
+                );
+                if (range != null) {
+                  setState(() {
+                    _availableFrom = range.start;
+                    _availableUntil = range.end;
+                    if (_preview != null) {
+                      _preview = _preview!.copyWith(
+                        availableFrom: range.start,
+                        availableUntil: range.end,
+                      );
+                    }
+                  });
+                }
+              },
             ),
           ),
         SwitchListTile(
@@ -1068,102 +1970,131 @@ class _ArtworkCreatorScreenState extends State<ArtworkCreatorScreen> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            if (isMobile) ...[
-              Row(
-                children: [
-                  Icon(Icons.visibility_rounded,
-                      size: 18, color: scheme.primary),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: Text(
-                      'Live preview',
-                      style: Theme.of(context)
-                          .textTheme
-                          .titleSmall
-                          ?.copyWith(fontWeight: FontWeight.w700),
-                    ),
+            Row(
+              children: [
+                Icon(Icons.visibility_rounded,
+                    size: 18, color: scheme.primary),
+                const SizedBox(width: 8),
+                Text(
+                  'Live preview',
+                  style: Theme.of(context)
+                      .textTheme
+                      .titleSmall
+                      ?.copyWith(fontWeight: FontWeight.w700),
+                ),
+                const Spacer(),
+                if (_converting)
+                  const SizedBox(
+                    width: 16,
+                    height: 16,
+                    child: CircularProgressIndicator(strokeWidth: 2),
                   ),
-                  if (_converting)
-                    const SizedBox(
-                      width: 16,
-                      height: 16,
-                      child: CircularProgressIndicator(strokeWidth: 2),
-                    ),
-                ],
+              ],
+            ),
+            if (_current != null) ...[
+              const SizedBox(height: 10),
+              SizedBox(
+                width: double.infinity,
+                child: SegmentedButton<int>(
+                  style: const ButtonStyle(
+                      visualDensity: VisualDensity.compact),
+                  segments: isMobile
+                      ? const [
+                          ButtonSegment(
+                            value: 0,
+                            label: Text('Pixel Art'),
+                            icon: Icon(Icons.grid_on_rounded, size: 14),
+                          ),
+                          ButtonSegment(
+                            value: 1,
+                            label: Text('Reference'),
+                            icon: Icon(Icons.image_outlined, size: 14),
+                          ),
+                          ButtonSegment(
+                            value: 3,
+                            label: Text('Curtain Split'),
+                            icon: Icon(Icons.splitscreen_rounded, size: 14),
+                          ),
+                        ]
+                      : const [
+                          ButtonSegment(
+                            value: 0,
+                            label: Text('Pixel Art'),
+                            icon: Icon(Icons.grid_on_rounded, size: 14),
+                          ),
+                          ButtonSegment(
+                            value: 1,
+                            label: Text('Reference'),
+                            icon: Icon(Icons.image_outlined, size: 14),
+                          ),
+                          ButtonSegment(
+                            value: 2,
+                            label: Text('Side by Side'),
+                            icon: Icon(Icons.compare_arrows_rounded, size: 14),
+                          ),
+                          ButtonSegment(
+                            value: 3,
+                            label: Text('Curtain Split'),
+                            icon: Icon(Icons.splitscreen_rounded, size: 14),
+                          ),
+                        ],
+                  selected: {
+                    isMobile && _previewTab == 2 ? 0 : _previewTab
+                  },
+                  onSelectionChanged: (s) =>
+                      setState(() => _previewTab = s.first),
+                ),
               ),
-              if (_current != null) ...[
-                const SizedBox(height: 10),
-                SizedBox(
-                  width: double.infinity,
-                  child: SegmentedButton<int>(
-                    style: const ButtonStyle(
-                        visualDensity: VisualDensity.compact),
-                    segments: const [
-                      ButtonSegment(
-                        value: 0,
-                        label: Text('Pixel Art'),
-                        icon: Icon(Icons.grid_on_rounded, size: 14),
-                      ),
-                      ButtonSegment(
-                        value: 1,
-                        label: Text('Reference'),
-                        icon: Icon(Icons.image_outlined, size: 14),
+              const SizedBox(height: 8),
+              Wrap(
+                spacing: 6,
+                runSpacing: 6,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                children: [
+                  Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(Icons.layers_outlined,
+                          size: 14, color: scheme.onSurfaceVariant),
+                      const SizedBox(width: 4),
+                      Text(
+                        'Overlay:',
+                        style:
+                            Theme.of(context).textTheme.labelSmall?.copyWith(
+                                  color: scheme.onSurfaceVariant,
+                                  fontWeight: FontWeight.w600,
+                                ),
                       ),
                     ],
-                    selected: {_previewTab == 2 ? 0 : _previewTab},
-                    onSelectionChanged: (s) =>
-                        setState(() => _previewTab = s.first),
                   ),
-                ),
-              ],
-            ] else ...[
-              Row(
-                children: [
-                  Icon(Icons.visibility_rounded,
-                      size: 18, color: scheme.primary),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: Text(
-                      'Live preview',
-                      style: Theme.of(context)
-                          .textTheme
-                          .titleSmall
-                          ?.copyWith(fontWeight: FontWeight.w700),
-                    ),
+                  FilterChip(
+                    label: const Text('Grid'),
+                    avatar: const Icon(Icons.grid_3x3_rounded, size: 14),
+                    selected: _showGridLines,
+                    visualDensity: VisualDensity.compact,
+                    onSelected: (val) =>
+                        setState(() => _showGridLines = val),
+                    tooltip: 'Toggle cell grid lines',
                   ),
-                  if (_current != null) ...[
-                    SegmentedButton<int>(
-                      style: const ButtonStyle(
-                          visualDensity: VisualDensity.compact),
-                      segments: const [
-                        ButtonSegment(
-                          value: 0,
-                          label: Text('Pixel Art'),
-                          icon: Icon(Icons.grid_on_rounded, size: 14),
-                        ),
-                        ButtonSegment(
-                          value: 1,
-                          label: Text('Reference'),
-                          icon: Icon(Icons.image_outlined, size: 14),
-                        ),
-                        ButtonSegment(
-                          value: 2,
-                          label: Text('Side by Side'),
-                          icon: Icon(Icons.compare_arrows_rounded, size: 14),
-                        ),
-                      ],
-                      selected: {_previewTab},
-                      onSelectionChanged: (s) =>
-                          setState(() => _previewTab = s.first),
-                    ),
-                    const SizedBox(width: 8),
-                  ],
-                  if (_converting)
-                    const SizedBox(
-                      width: 16,
-                      height: 16,
-                      child: CircularProgressIndicator(strokeWidth: 2),
-                    ),
+                  FilterChip(
+                    label: const Text('Numbers'),
+                    avatar: const Icon(Icons.pin_rounded, size: 14),
+                    selected: _showNumbers,
+                    visualDensity: VisualDensity.compact,
+                    onSelected: (val) => setState(() => _showNumbers = val),
+                    tooltip: 'Overlay color numbers on cells',
+                  ),
+                  FilterChip(
+                    label: const Text('Player View'),
+                    avatar:
+                        const Icon(Icons.sports_esports_rounded, size: 14),
+                    selected: _uncoloredPlayerView,
+                    visualDensity: VisualDensity.compact,
+                    onSelected: (val) =>
+                        setState(() => _uncoloredPlayerView = val),
+                    tooltip:
+                        'Simulate uncolored player canvas with numbers',
+                  ),
                 ],
               ),
             ],
@@ -1260,6 +2191,8 @@ class _ArtworkCreatorScreenState extends State<ArtworkCreatorScreen> {
                             art: preview,
                             gemStyle: flavor.gemStyle,
                             size: halfSize,
+                            highlightedColor: _selectedColor,
+                            overlay: _buildGridNumbersOverlay(preview),
                           ),
                         ],
                       ),
@@ -1284,6 +2217,38 @@ class _ArtworkCreatorScreenState extends State<ArtworkCreatorScreen> {
                         '${preview.partsX}×${preview.partsY} split'),
                 ],
               ),
+              _buildPlayabilityAuditCard(context, preview),
+              _buildPaletteStudioSection(context, preview),
+            ] else if (_previewTab == 3 && _current != null) ...[
+              Center(
+                child: CurtainCompareSlider(
+                  art: preview,
+                  referenceBytes: _current!.bytes,
+                  gemStyle: flavor.gemStyle,
+                  size: isMobile ? 280.0 : 380.0,
+                  highlightedColor: _selectedColor,
+                  overlay: _buildGridNumbersOverlay(preview),
+                ),
+              ),
+              const SizedBox(height: 12),
+              Wrap(
+                spacing: 6,
+                runSpacing: 6,
+                alignment: WrapAlignment.center,
+                children: [
+                  _statChip(context, Icons.grid_on_rounded,
+                      '${preview.gridWidth}×${preview.gridHeight}'),
+                  _statChip(context, Icons.palette_rounded,
+                      '${preview.colorCount} colors'),
+                  _statChip(context, Icons.apps_rounded,
+                      '${preview.fillableCells} cells'),
+                  if (preview.isSplit)
+                    _statChip(context, Icons.grid_view_rounded,
+                        '${preview.partsX}×${preview.partsY} split'),
+                ],
+              ),
+              _buildPlayabilityAuditCard(context, preview),
+              _buildPaletteStudioSection(context, preview),
             ] else ...[
               Center(
                 child: LayoutBuilder(
@@ -1312,16 +2277,8 @@ class _ArtworkCreatorScreenState extends State<ArtworkCreatorScreen> {
                                 art: preview,
                                 gemStyle: flavor.gemStyle,
                                 size: size,
-                                overlay: preview.isSplit
-                                    ? IgnorePointer(
-                                        child: CustomPaint(
-                                          painter: _TileBoundaryPainter(
-                                            partsX: preview.partsX,
-                                            partsY: preview.partsY,
-                                          ),
-                                        ),
-                                      )
-                                    : null,
+                                highlightedColor: _selectedColor,
+                                overlay: _buildGridNumbersOverlay(preview),
                               ),
                             ),
                             Positioned(
@@ -1361,96 +2318,318 @@ class _ArtworkCreatorScreenState extends State<ArtworkCreatorScreen> {
                         '${preview.partsX}×${preview.partsY} split'),
                 ],
               ),
-              const SizedBox(height: 16),
-              AnimatedContainer(
-                duration: const Duration(milliseconds: 150),
-                width: double.infinity,
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-                decoration: BoxDecoration(
-                  color: _mergeFrom == null
-                      ? scheme.surfaceContainerHighest.withValues(alpha: 0.5)
-                      : scheme.primaryContainer,
-                  borderRadius: BorderRadius.circular(10),
-                ),
-                child: Row(
-                  children: [
-                    Icon(
-                      _mergeFrom == null
-                          ? Icons.touch_app_rounded
-                          : Icons.merge_rounded,
-                      size: 16,
-                      color: _mergeFrom == null
-                          ? scheme.onSurfaceVariant
-                          : scheme.onPrimaryContainer,
-                    ),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: Text(
-                        _mergeFrom == null
-                            ? 'Palette — tap a color, then another, to '
-                                'merge them'
-                            : 'Merging color $_mergeFrom — tap the target '
-                                'color (or tap it again to cancel)',
-                        style: Theme.of(context)
-                            .textTheme
-                            .bodySmall
-                            ?.copyWith(
-                              color: _mergeFrom == null
-                                  ? scheme.onSurfaceVariant
-                                  : scheme.onPrimaryContainer,
-                            ),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-              const SizedBox(height: 10),
-              Wrap(
-                spacing: 6,
-                runSpacing: 6,
-                children: [
-                  for (final number in preview.colorMap.keys.toList()..sort())
-                    GestureDetector(
-                      onTap: () => _mergeColor(number),
-                      child: Container(
-                        // 40px keeps swatches comfortably tappable on touch
-                        // screens (Material minimum is 48 with the 6px gaps).
-                        width: 40,
-                        height: 40,
-                        alignment: Alignment.center,
-                        decoration: BoxDecoration(
-                          color: preview.colorMap[number],
-                          borderRadius: BorderRadius.circular(8),
-                          border: Border.all(
-                            width: _mergeFrom == number ? 3 : 1,
-                            color: _mergeFrom == number
-                                ? scheme.primary
-                                : scheme.outline.withValues(alpha: 0.4),
-                          ),
-                        ),
-                        child: Text(
-                          '$number',
-                          style: TextStyle(
-                            fontSize: 11,
-                            fontWeight: FontWeight.w700,
-                            color: (preview.colorMap[number]!
-                                        .computeLuminance() >
-                                    0.5)
-                                ? Colors.black
-                                : Colors.white,
-                          ),
-                        ),
-                      ),
-                    ),
-                ],
-              ),
+              _buildPlayabilityAuditCard(context, preview),
+              _buildPaletteStudioSection(context, preview),
             ],
           ],
         ),
       ),
     );
   }
+
+  Widget _buildPaletteStudioSection(BuildContext context, PixelArt preview) {
+    final scheme = Theme.of(context).colorScheme;
+    final counts = ConverterService.usageCounts(preview);
+    final numbers = preview.colorMap.keys.toList()..sort();
+    final selectedNum = _selectedColor;
+    final selectedColor =
+        selectedNum != null ? preview.colorMap[selectedNum] : null;
+    final selectedCount = selectedNum != null ? (counts[selectedNum] ?? 0) : 0;
+    final selectedPercent = preview.fillableCells > 0
+        ? (selectedCount / preview.fillableCells * 100).toStringAsFixed(1)
+        : '0.0';
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        const SizedBox(height: 16),
+        // Palette Header & Actions Toolbar
+        Row(
+          children: [
+            Icon(Icons.palette_rounded, size: 16, color: scheme.primary),
+            const SizedBox(width: 8),
+            Text(
+              'Palette (${numbers.length} colors)',
+              style: Theme.of(context).textTheme.titleSmall?.copyWith(
+                    fontWeight: FontWeight.w700,
+                  ),
+            ),
+            const Spacer(),
+            Tooltip(
+              message: 'Undo palette edit',
+              child: IconButton(
+                icon: const Icon(Icons.undo_rounded, size: 18),
+                visualDensity: VisualDensity.compact,
+                onPressed: _undo.isEmpty ? null : _undoPaletteEdit,
+              ),
+            ),
+            Tooltip(
+              message: 'Redo palette edit',
+              child: IconButton(
+                icon: const Icon(Icons.redo_rounded, size: 18),
+                visualDensity: VisualDensity.compact,
+                onPressed: _redo.isEmpty ? null : _redoPaletteEdit,
+              ),
+            ),
+            const SizedBox(width: 4),
+            OutlinedButton.icon(
+              style: OutlinedButton.styleFrom(
+                visualDensity: VisualDensity.compact,
+                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 0),
+              ),
+              icon: const Icon(Icons.auto_fix_high_rounded, size: 14),
+              label: const Text('Auto-merge'),
+              onPressed: _autoMergeDialog,
+            ),
+            const SizedBox(width: 4),
+            Tooltip(
+              message: 'Renumber palette densely 1–N',
+              child: IconButton(
+                icon: const Icon(Icons.low_priority_rounded, size: 18),
+                visualDensity: VisualDensity.compact,
+                onPressed: _compactPalette,
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 8),
+
+        // Context / Active Color Inspector Bar
+        if (_mergeMode && selectedNum != null)
+          Container(
+            width: double.infinity,
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+            decoration: BoxDecoration(
+              color: scheme.primaryContainer,
+              borderRadius: BorderRadius.circular(10),
+              border: Border.all(color: scheme.primary.withValues(alpha: 0.5)),
+            ),
+            child: Row(
+              children: [
+                Icon(Icons.merge_rounded,
+                    size: 18, color: scheme.onPrimaryContainer),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    'Merging color $selectedNum — tap the target color swatch to absorb it into',
+                    style: TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w600,
+                      color: scheme.onPrimaryContainer,
+                    ),
+                  ),
+                ),
+                TextButton(
+                  style: TextButton.styleFrom(
+                    visualDensity: VisualDensity.compact,
+                    foregroundColor: scheme.onPrimaryContainer,
+                  ),
+                  onPressed: () => setState(() => _mergeMode = false),
+                  child: const Text('Cancel'),
+                ),
+              ],
+            ),
+          )
+        else if (selectedNum != null && selectedColor != null)
+          Container(
+            width: double.infinity,
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+            decoration: BoxDecoration(
+              color: scheme.surfaceContainerHighest.withValues(alpha: 0.7),
+              borderRadius: BorderRadius.circular(10),
+              border: Border.all(color: scheme.outlineVariant),
+            ),
+            child: Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              alignment: WrapAlignment.spaceBetween,
+              children: [
+                Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Container(
+                      width: 24,
+                      height: 24,
+                      decoration: BoxDecoration(
+                        color: selectedColor,
+                        borderRadius: BorderRadius.circular(6),
+                        border: Border.all(color: Colors.black26),
+                      ),
+                      alignment: Alignment.center,
+                      child: Text(
+                        '$selectedNum',
+                        style: TextStyle(
+                          fontSize: 10,
+                          fontWeight: FontWeight.bold,
+                          color: selectedColor.computeLuminance() > 0.5
+                              ? Colors.black
+                              : Colors.white,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Text(
+                      '#${_hexOf(selectedColor)} • $selectedCount cells ($selectedPercent%)',
+                      style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                            fontWeight: FontWeight.w600,
+                          ),
+                    ),
+                  ],
+                ),
+                Wrap(
+                  spacing: 6,
+                  runSpacing: 4,
+                  children: [
+                    FilledButton.tonalIcon(
+                      style: FilledButton.styleFrom(
+                        visualDensity: VisualDensity.compact,
+                        padding: const EdgeInsets.symmetric(horizontal: 10),
+                      ),
+                      icon: const Icon(Icons.colorize_rounded, size: 14),
+                      label: const Text('Replace'),
+                      onPressed: _replaceSelectedColor,
+                    ),
+                    OutlinedButton.icon(
+                      style: OutlinedButton.styleFrom(
+                        visualDensity: VisualDensity.compact,
+                        padding: const EdgeInsets.symmetric(horizontal: 10),
+                      ),
+                      icon: const Icon(Icons.merge_rounded, size: 14),
+                      label: const Text('Merge'),
+                      onPressed: () => setState(() => _mergeMode = true),
+                    ),
+                    OutlinedButton.icon(
+                      style: OutlinedButton.styleFrom(
+                        visualDensity: VisualDensity.compact,
+                        foregroundColor: scheme.error,
+                        padding: const EdgeInsets.symmetric(horizontal: 10),
+                      ),
+                      icon: const Icon(Icons.delete_outline_rounded, size: 14),
+                      label: const Text('Erase'),
+                      onPressed: _removeSelectedColor,
+                    ),
+                    IconButton(
+                      icon: const Icon(Icons.close_rounded, size: 16),
+                      tooltip: 'Clear selection',
+                      visualDensity: VisualDensity.compact,
+                      onPressed: () => setState(() {
+                        _selectedColor = null;
+                        _mergeMode = false;
+                      }),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          )
+        else
+          Container(
+            width: double.infinity,
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+            decoration: BoxDecoration(
+              color: scheme.surfaceContainerHighest.withValues(alpha: 0.4),
+              borderRadius: BorderRadius.circular(10),
+            ),
+            child: Row(
+              children: [
+                Icon(Icons.touch_app_rounded,
+                    size: 16, color: scheme.onSurfaceVariant),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    'Tap a swatch to highlight its cells, replace its color, or merge it.',
+                    style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                          color: scheme.onSurfaceVariant,
+                        ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        const SizedBox(height: 10),
+
+        // Swatches wrap
+        Wrap(
+          spacing: 6,
+          runSpacing: 6,
+          children: [
+            for (final number in numbers) ...[
+              _buildPaletteSwatch(
+                context,
+                preview: preview,
+                number: number,
+                count: counts[number] ?? 0,
+                color: preview.colorMap[number]!,
+              ),
+            ],
+          ],
+        ),
+      ],
+    );
+  }
+
+  Widget _buildPaletteSwatch(
+    BuildContext context, {
+    required PixelArt preview,
+    required int number,
+    required int count,
+    required Color color,
+  }) {
+    final scheme = Theme.of(context).colorScheme;
+    final isSelected = _selectedColor == number;
+    final isMergeTarget = _mergeMode && _selectedColor != number;
+    final percent = preview.fillableCells > 0
+        ? (count / preview.fillableCells * 100).toStringAsFixed(1)
+        : '0.0';
+
+    return Tooltip(
+      message:
+          'Color $number • $count cells ($percent%) • #${_hexOf(color)}\nTap to select / highlight',
+      child: InkWell(
+        borderRadius: BorderRadius.circular(8),
+        onTap: () => _onSwatchTap(number),
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 150),
+          width: 42,
+          height: 42,
+          alignment: Alignment.center,
+          decoration: BoxDecoration(
+            color: color,
+            borderRadius: BorderRadius.circular(8),
+            border: Border.all(
+              width: isSelected ? 3 : (isMergeTarget ? 2 : 1),
+              color: isSelected
+                  ? scheme.primary
+                  : (isMergeTarget
+                      ? Colors.amber
+                      : scheme.outline.withValues(alpha: 0.4)),
+            ),
+            boxShadow: isSelected
+                ? [
+                    BoxShadow(
+                      color: scheme.primary.withValues(alpha: 0.4),
+                      blurRadius: 6,
+                      spreadRadius: 1,
+                    ),
+                  ]
+                : null,
+          ),
+          child: Text(
+            '$number',
+            style: TextStyle(
+              fontSize: 12,
+              fontWeight: FontWeight.w700,
+              color: color.computeLuminance() > 0.5
+                  ? Colors.black
+                  : Colors.white,
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
 
   /// Sticky bottom action bar on mobile so publish is always reachable
   /// without scrolling back through the settings.
@@ -1590,6 +2769,24 @@ enum _ArtAspect {
 
   const _ArtAspect(this.label);
   final String label;
+}
+
+/// Color grading presets that simultaneously adjust brightness, contrast,
+/// and saturation for specific flavor aesthetics (e.g. Vibrant for anime, Pastel
+/// for relaxing zen art, Retro for 8-bit arcade).
+enum ColorPreset {
+  original('Original', 0.0, 0.0, 0.0),
+  vibrant('Vibrant', 0.05, 0.15, 0.35),
+  pastel('Pastel', 0.10, -0.10, -0.25),
+  retro('Retro 8-Bit', -0.05, 0.30, 0.20),
+  warm('Warm Glow', 0.05, 0.10, 0.20);
+
+  final String label;
+  final double brightness;
+  final double contrast;
+  final double saturation;
+
+  const ColorPreset(this.label, this.brightness, this.contrast, this.saturation);
 }
 
 class _TileBoundaryPainter extends CustomPainter {

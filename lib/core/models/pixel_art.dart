@@ -88,6 +88,8 @@ class PixelArt {
     int? difficulty,
     bool? isPremium,
     int? diamondCost,
+    DateTime? availableFrom,
+    DateTime? availableUntil,
     int? partsX,
     int? partsY,
   }) {
@@ -103,8 +105,8 @@ class PixelArt {
       difficulty: difficulty ?? this.difficulty,
       isPremium: isPremium ?? this.isPremium,
       diamondCost: diamondCost ?? this.diamondCost,
-      availableFrom: availableFrom,
-      availableUntil: availableUntil,
+      availableFrom: availableFrom ?? this.availableFrom,
+      availableUntil: availableUntil ?? this.availableUntil,
       partsX: partsX ?? this.partsX,
       partsY: partsY ?? this.partsY,
     );

@@ -2,13 +2,16 @@ import 'package:flutter/material.dart';
 
 import '../core/models/pixel_art.dart';
 import '../core/rendering/art_preview_painter.dart';
+import '../core/rendering/highlighted_art_preview_painter.dart';
 
 /// Renders a [PixelArt] preview at its own aspect ratio on a light backdrop,
-/// gem-styled for the Gem Art flavor.
+/// gem-styled for the Gem Art flavor. Supports dimming non-matching cells when
+/// [highlightedColor] is specified.
 class ArtPreview extends StatelessWidget {
   final PixelArt art;
   final bool gemStyle;
   final double size;
+  final int? highlightedColor;
 
   /// Optional widget stacked over the artwork itself, inside its aspect box —
   /// e.g. split tile boundaries. Stacking over the outer square container
@@ -20,6 +23,7 @@ class ArtPreview extends StatelessWidget {
     required this.art,
     this.gemStyle = false,
     this.size = 96,
+    this.highlightedColor,
     this.overlay,
   });
 
@@ -36,19 +40,30 @@ class ArtPreview extends StatelessWidget {
       child: Center(
         child: AspectRatio(
           aspectRatio: art.gridWidth / art.gridHeight,
-          child: Stack(
-            fit: StackFit.expand,
-            children: [
-              RepaintBoundary(
-                child: CustomPaint(
-                  painter: ArtPreviewPainter(art: art, gemStyle: gemStyle),
+          child: ClipRRect(
+            borderRadius: BorderRadius.circular(4),
+            child: Stack(
+              fit: StackFit.expand,
+              children: [
+                const CustomPaint(painter: CheckerboardPainter()),
+                RepaintBoundary(
+                  child: CustomPaint(
+                    painter: highlightedColor != null
+                        ? HighlightedArtPreviewPainter(
+                            art: art,
+                            gemStyle: gemStyle,
+                            highlightedColor: highlightedColor,
+                          )
+                        : ArtPreviewPainter(art: art, gemStyle: gemStyle),
+                  ),
                 ),
-              ),
-              ?overlay,
-            ],
+                ?overlay,
+              ],
+            ),
           ),
         ),
       ),
     );
   }
 }
+
