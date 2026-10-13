@@ -237,7 +237,7 @@ void main() {
         (tester) async {
       await _pumpCreatorScreen(tester);
 
-      final bgSwitch = find.widgetWithText(SwitchListTile, 'Remove white background');
+      final bgSwitch = find.widgetWithText(SwitchListTile, 'Remove background');
       expect(bgSwitch, findsOneWidget);
       await tester.tap(bgSwitch);
       await tester.pump();

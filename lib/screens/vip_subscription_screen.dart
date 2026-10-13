@@ -209,7 +209,13 @@ class _VipSubscriptionScreenState extends State<VipSubscriptionScreen>
     showDialog(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: const Text('Reset to Defaults?'),
+        title: const Row(
+          children: [
+            Icon(Icons.restore_rounded, color: Colors.redAccent),
+            SizedBox(width: 8),
+            Text('Reset to Defaults?'),
+          ],
+        ),
         content: const Text(
           'This will overwrite all current VIP and subscription settings with default values. Unsaved changes will be lost.',
         ),
@@ -260,9 +266,80 @@ class _VipSubscriptionScreenState extends State<VipSubscriptionScreen>
                 _urgencyDurationHours.text = '${pw.urgencyDurationHours}';
                 _urgencyHeadline.text = pw.urgencyHeadline;
               });
+              ScaffoldMessenger.of(context).showSnackBar(
+                const SnackBar(
+                  content: Text('Restored VIP Pass & Subscription defaults'),
+                  behavior: SnackBarBehavior.floating,
+                ),
+              );
             },
             child: const Text('Reset to Defaults'),
           ),
+        ],
+      ),
+    );
+  }
+
+  void _showLivePaywallPreviewModal() {
+    showModalBottomSheet(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.transparent,
+      builder: (ctx) => _VipPaywallLivePreviewSheet(
+        isEnabled: _isVipSubscriptionEnabled,
+        defaultPlan: _defaultPlan,
+        showUrgencyTimer: _showUrgencyTimer,
+        urgencyHours: _urgencyDurationHours.text.trim(),
+        urgencyHeadline: _urgencyHeadline.text.trim(),
+        plans: [
+          if (_showYearlyPlan)
+            _PreviewPlanItem(
+              id: 'yearly',
+              title: 'Yearly VIP Pass',
+              price: _plusYearlyPrice.text.trim().isNotEmpty ? _plusYearlyPrice.text.trim() : '\$29.99 / yr',
+              offer: _plusYearlyOffer.text.trim().isNotEmpty ? _plusYearlyOffer.text.trim() : 'Save 65% Best Value',
+              isBestValue: true,
+            ),
+          if (_showMonthlyPlan)
+            _PreviewPlanItem(
+              id: 'monthly',
+              title: 'Monthly VIP Pass',
+              price: _plusMonthlyPrice.text.trim().isNotEmpty ? _plusMonthlyPrice.text.trim() : '\$7.99 / mo',
+              offer: _plusMonthlyOffer.text.trim().isNotEmpty ? _plusMonthlyOffer.text.trim() : 'Most Popular',
+              isBestValue: false,
+            ),
+          if (_showWeeklyPlan)
+            _PreviewPlanItem(
+              id: 'weekly',
+              title: 'Weekly VIP Pass',
+              price: _plusWeeklyPrice.text.trim().isNotEmpty ? _plusWeeklyPrice.text.trim() : '\$2.99 / wk',
+              offer: _plusWeeklyOffer.text.trim().isNotEmpty ? _plusWeeklyOffer.text.trim() : '7 Days Free Trial',
+              isBestValue: false,
+            ),
+          if (_show1DayPlan)
+            _PreviewPlanItem(
+              id: '1day',
+              title: '24-Hour Day Pass',
+              price: _plus1DayPrice.text.trim().isNotEmpty ? _plus1DayPrice.text.trim() : '\$0.99 / day',
+              offer: _plus1DayOffer.text.trim().isNotEmpty ? _plus1DayOffer.text.trim() : '24-Hour Pass',
+              isBestValue: false,
+            ),
+          if (_showRemoveAdsPlan)
+            _PreviewPlanItem(
+              id: 'remove_ads',
+              title: 'Remove Ads',
+              price: _removeAdsPrice.text.trim().isNotEmpty ? _removeAdsPrice.text.trim() : '\$4.99',
+              offer: _removeAdsOffer.text.trim().isNotEmpty ? _removeAdsOffer.text.trim() : 'One-Time Purchase',
+              isBestValue: false,
+            ),
+          if (_showLifetimePlan)
+            _PreviewPlanItem(
+              id: 'lifetime',
+              title: 'Lifetime Pro',
+              price: _lifetimePrice.text.trim().isNotEmpty ? _lifetimePrice.text.trim() : '\$19.99',
+              offer: 'Forever Access',
+              isBestValue: false,
+            ),
         ],
       ),
     );
@@ -291,14 +368,14 @@ class _VipSubscriptionScreenState extends State<VipSubscriptionScreen>
       body: ListView(
         padding: EdgeInsets.all(isMobile ? 16 : 24),
         children: [
-          // Header Card
+          // Header Card with Royal Tint
           Container(
-            padding: const EdgeInsets.all(20),
+            padding: EdgeInsets.all(isMobile ? 16 : 20),
             decoration: BoxDecoration(
               gradient: LinearGradient(
                 colors: [
                   flavor.brandColor.withValues(alpha: 0.12),
-                  Colors.amber.withValues(alpha: 0.08),
+                  Colors.amber.withValues(alpha: 0.1),
                   theme.colorScheme.surface,
                 ],
                 begin: Alignment.topLeft,
@@ -321,7 +398,7 @@ class _VipSubscriptionScreenState extends State<VipSubscriptionScreen>
                       decoration: BoxDecoration(
                         color: Colors.amber.withValues(alpha: 0.2),
                         borderRadius: BorderRadius.circular(12),
-                        border: Border.all(color: Colors.amber.withValues(alpha: 0.4)),
+                        border: Border.all(color: Colors.amber.withValues(alpha: 0.5)),
                       ),
                       child: const Icon(
                         Icons.workspace_premium_rounded,
@@ -336,11 +413,14 @@ class _VipSubscriptionScreenState extends State<VipSubscriptionScreen>
                         children: [
                           Row(
                             children: [
-                              Text(
-                                'VIP Pass & Subscription Plans',
-                                style: theme.textTheme.headlineSmall?.copyWith(
-                                  fontWeight: FontWeight.bold,
-                                  fontSize: isMobile ? 18 : 22,
+                              Flexible(
+                                child: Text(
+                                  'VIP Pass & Subscription Plans',
+                                  style: theme.textTheme.headlineSmall?.copyWith(
+                                    fontWeight: FontWeight.bold,
+                                    fontSize: isMobile ? 18 : 22,
+                                  ),
+                                  overflow: TextOverflow.ellipsis,
                                 ),
                               ),
                               const SizedBox(width: 8),
@@ -366,6 +446,7 @@ class _VipSubscriptionScreenState extends State<VipSubscriptionScreen>
                             'Configure IAP subscription tiers, conversion A/B test defaults, countdown discount timers, and product SKUs.',
                             style: theme.textTheme.bodyMedium?.copyWith(
                               color: theme.colorScheme.onSurfaceVariant,
+                              fontSize: isMobile ? 12 : 13,
                             ),
                           ),
                         ],
@@ -376,7 +457,7 @@ class _VipSubscriptionScreenState extends State<VipSubscriptionScreen>
                 const SizedBox(height: 16),
                 // Overview metrics badges
                 Wrap(
-                  spacing: 12,
+                  spacing: 10,
                   runSpacing: 8,
                   children: [
                     _buildMetricChip(
@@ -404,6 +485,13 @@ class _VipSubscriptionScreenState extends State<VipSubscriptionScreen>
                           ? '${_urgencyDurationHours.text.trim()}h Active'
                           : 'Disabled',
                       color: _showUrgencyTimer ? Colors.deepOrange : Colors.grey,
+                    ),
+                    ActionChip(
+                      avatar: const Icon(Icons.remove_red_eye_rounded, size: 16, color: Colors.amber),
+                      label: const Text('Live Paywall Preview', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold)),
+                      backgroundColor: Colors.amber.withValues(alpha: 0.12),
+                      side: BorderSide(color: Colors.amber.withValues(alpha: 0.5)),
+                      onPressed: _showLivePaywallPreviewModal,
                     ),
                   ],
                 ),
@@ -493,7 +581,7 @@ class _VipSubscriptionScreenState extends State<VipSubscriptionScreen>
               tabs: [
                 Tab(
                   icon: const Icon(Icons.card_membership_rounded, size: 18),
-                  text: isMobile ? 'Plans & Tiers' : 'Subscription Plans & Tiers',
+                  text: isMobile ? 'Plans & Tiers ($activePlansCount/6)' : 'Subscription Plans & Tiers ($activePlansCount/6 active)',
                 ),
                 Tab(
                   icon: const Icon(Icons.tune_rounded, size: 18),
@@ -505,7 +593,7 @@ class _VipSubscriptionScreenState extends State<VipSubscriptionScreen>
 
           const SizedBox(height: 16),
 
-          // Tab Contents inside a responsive height container or direct view
+          // Tab Contents inside a responsive view
           AnimatedBuilder(
             animation: _tabController,
             builder: (context, _) {
@@ -612,7 +700,7 @@ class _VipSubscriptionScreenState extends State<VipSubscriptionScreen>
     required Color color,
   }) {
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
       decoration: BoxDecoration(
         color: color.withValues(alpha: 0.1),
         borderRadius: BorderRadius.circular(10),
@@ -621,18 +709,26 @@ class _VipSubscriptionScreenState extends State<VipSubscriptionScreen>
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Icon(icon, size: 16, color: color),
-          const SizedBox(width: 8),
-          Text(
-            '$label: ',
-            style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w500),
-          ),
-          Text(
-            value,
-            style: TextStyle(
-              fontSize: 12,
-              fontWeight: FontWeight.bold,
-              color: color,
+          Icon(icon, size: 15, color: color),
+          const SizedBox(width: 6),
+          Flexible(
+            child: Text.rich(
+              TextSpan(
+                text: '$label: ',
+                style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w500),
+                children: [
+                  TextSpan(
+                    text: value,
+                    style: TextStyle(
+                      fontSize: 11,
+                      fontWeight: FontWeight.bold,
+                      color: color,
+                    ),
+                  ),
+                ],
+              ),
+              overflow: TextOverflow.ellipsis,
+              maxLines: 1,
             ),
           ),
         ],
@@ -849,6 +945,7 @@ class _VipSubscriptionScreenState extends State<VipSubscriptionScreen>
                               style: theme.textTheme.titleMedium?.copyWith(
                                 fontWeight: FontWeight.bold,
                               ),
+                              overflow: TextOverflow.ellipsis,
                             ),
                           ),
                           Switch(
@@ -861,18 +958,16 @@ class _VipSubscriptionScreenState extends State<VipSubscriptionScreen>
                       const SizedBox(height: 6),
                       Wrap(
                         spacing: 6,
-                        runSpacing: 6,
+                        runSpacing: 4,
                         crossAxisAlignment: WrapCrossAlignment.center,
                         children: [
-                          if (isRecommended)
+                          if (isRecommended) ...[
                             Container(
-                              padding: const EdgeInsets.symmetric(
-                                  horizontal: 6, vertical: 2),
+                              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
                               decoration: BoxDecoration(
                                 color: Colors.amber.withValues(alpha: 0.2),
                                 borderRadius: BorderRadius.circular(6),
-                                border: Border.all(
-                                    color: Colors.amber.withValues(alpha: 0.4)),
+                                border: Border.all(color: Colors.amber.withValues(alpha: 0.5)),
                               ),
                               child: const Text(
                                 'RECOMMENDED',
@@ -883,13 +978,12 @@ class _VipSubscriptionScreenState extends State<VipSubscriptionScreen>
                                 ),
                               ),
                             ),
-                          if (isDefault)
+                          ],
+                          if (isDefault) ...[
                             Container(
-                              padding: const EdgeInsets.symmetric(
-                                  horizontal: 6, vertical: 2),
+                              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
                               decoration: BoxDecoration(
-                                color: theme.colorScheme.primary
-                                    .withValues(alpha: 0.15),
+                                color: theme.colorScheme.primary.withValues(alpha: 0.15),
                                 borderRadius: BorderRadius.circular(6),
                               ),
                               child: Text(
@@ -901,19 +995,18 @@ class _VipSubscriptionScreenState extends State<VipSubscriptionScreen>
                                 ),
                               ),
                             ),
+                          ],
                           if (!isDefault && isEnabled)
                             ActionChip(
-                              avatar: const Icon(Icons.radio_button_unchecked,
-                                  size: 13),
-                              label: const Text('Set as Default',
-                                  style: TextStyle(fontSize: 11)),
+                              avatar: const Icon(Icons.radio_button_unchecked, size: 13),
+                              label: const Text('Set Default', style: TextStyle(fontSize: 11)),
                               visualDensity: VisualDensity.compact,
                               padding: EdgeInsets.zero,
                               onPressed: onSetDefault,
                             ),
                         ],
                       ),
-                      const SizedBox(height: 4),
+                      const SizedBox(height: 2),
                       Text(
                         subtitle,
                         style: theme.textTheme.bodySmall?.copyWith(
@@ -951,14 +1044,11 @@ class _VipSubscriptionScreenState extends State<VipSubscriptionScreen>
                                 if (isRecommended) ...[
                                   const SizedBox(width: 8),
                                   Container(
-                                    padding: const EdgeInsets.symmetric(
-                                        horizontal: 6, vertical: 2),
+                                    padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
                                     decoration: BoxDecoration(
                                       color: Colors.amber.withValues(alpha: 0.2),
                                       borderRadius: BorderRadius.circular(6),
-                                      border: Border.all(
-                                          color: Colors.amber
-                                              .withValues(alpha: 0.4)),
+                                      border: Border.all(color: Colors.amber.withValues(alpha: 0.5)),
                                     ),
                                     child: const Text(
                                       'RECOMMENDED',
@@ -973,11 +1063,9 @@ class _VipSubscriptionScreenState extends State<VipSubscriptionScreen>
                                 if (isDefault) ...[
                                   const SizedBox(width: 8),
                                   Container(
-                                    padding: const EdgeInsets.symmetric(
-                                        horizontal: 6, vertical: 2),
+                                    padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
                                     decoration: BoxDecoration(
-                                      color: theme.colorScheme.primary
-                                          .withValues(alpha: 0.15),
+                                      color: theme.colorScheme.primary.withValues(alpha: 0.15),
                                       borderRadius: BorderRadius.circular(6),
                                     ),
                                     child: Text(
@@ -998,19 +1086,20 @@ class _VipSubscriptionScreenState extends State<VipSubscriptionScreen>
                               style: theme.textTheme.bodySmall?.copyWith(
                                 color: theme.colorScheme.onSurfaceVariant,
                               ),
+                              overflow: TextOverflow.ellipsis,
                             ),
                           ],
                         ),
                       ),
                       if (!isDefault && isEnabled)
-                        TextButton.icon(
+                        ActionChip(
+                          avatar: const Icon(Icons.radio_button_unchecked, size: 13),
+                          label: const Text('Set Default', style: TextStyle(fontSize: 11)),
+                          visualDensity: VisualDensity.compact,
+                          padding: EdgeInsets.zero,
                           onPressed: onSetDefault,
-                          icon: const Icon(Icons.radio_button_unchecked,
-                              size: 16),
-                          label: const Text('Set as Default',
-                              style: TextStyle(fontSize: 12)),
                         ),
-                      const SizedBox(width: 8),
+                      const SizedBox(width: 6),
                       Switch(
                         value: isEnabled,
                         onChanged: onToggleEnabled,
@@ -1021,112 +1110,126 @@ class _VipSubscriptionScreenState extends State<VipSubscriptionScreen>
           ),
           const Divider(height: 1),
           // Form inputs
-          AnimatedOpacity(
-            opacity: isEnabled ? 1.0 : 0.45,
-            duration: const Duration(milliseconds: 200),
-            child: Padding(
-              padding: const EdgeInsets.all(16),
-              child: Wrap(
-                spacing: 16,
-                runSpacing: 14,
-                crossAxisAlignment: WrapCrossAlignment.center,
-                children: [
-                  SizedBox(
-                    width: isMobile ? double.infinity : 280,
-                    child: TextField(
-                      controller: productIdController,
-                      enabled: isEnabled,
-                      decoration: InputDecoration(
-                        labelText: 'Product ID (Google Play / App Store)',
-                        hintText: productIdPlaceholder,
-                        prefixIcon: const Icon(Icons.tag_rounded, size: 18),
-                        border: const OutlineInputBorder(),
-                        isDense: true,
-                      ),
-                    ),
-                  ),
-                  SizedBox(
-                    width: isMobile ? double.infinity : 180,
-                    child: TextField(
-                      controller: priceController,
-                      enabled: isEnabled,
-                      decoration: InputDecoration(
-                        labelText: 'Fallback Display Price',
-                        hintText: pricePlaceholder,
-                        prefixIcon: const Icon(Icons.attach_money_rounded, size: 18),
-                        border: const OutlineInputBorder(),
-                        isDense: true,
-                      ),
-                    ),
-                  ),
-                  if (offerController != null)
+          Padding(
+            padding: const EdgeInsets.all(16),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Wrap(
+                  spacing: 14,
+                  runSpacing: 14,
+                  children: [
                     SizedBox(
-                      width: isMobile ? double.infinity : 240,
+                      width: isMobile ? double.infinity : 280,
                       child: TextField(
-                        controller: offerController,
+                        controller: productIdController,
                         enabled: isEnabled,
+                        onChanged: (_) => setState(() {}),
                         decoration: InputDecoration(
-                          labelText: 'Offer Badge / Ribbon Text',
-                          hintText: offerPlaceholder ?? '',
-                          prefixIcon: const Icon(Icons.bookmark_border_rounded, size: 18),
+                          labelText: 'Product ID (IAP SKU)',
+                          hintText: productIdPlaceholder,
+                          prefixIcon: const Icon(Icons.tag_rounded, size: 18),
                           border: const OutlineInputBorder(),
                           isDense: true,
                         ),
                       ),
                     ),
-                  // Live Mini-Preview of Card
-                  Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-                    decoration: BoxDecoration(
-                      color: accentColor.withValues(alpha: 0.08),
-                      borderRadius: BorderRadius.circular(10),
-                      border: Border.all(color: accentColor.withValues(alpha: 0.3)),
+                    SizedBox(
+                      width: isMobile ? double.infinity : 180,
+                      child: TextField(
+                        controller: priceController,
+                        enabled: isEnabled,
+                        onChanged: (_) => setState(() {}),
+                        decoration: InputDecoration(
+                          labelText: 'Fallback Price',
+                          hintText: pricePlaceholder,
+                          prefixIcon: const Icon(Icons.attach_money_rounded, size: 18),
+                          border: const OutlineInputBorder(),
+                          isDense: true,
+                        ),
+                      ),
                     ),
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        const Icon(Icons.preview_rounded, size: 14, color: Colors.grey),
-                        const SizedBox(width: 6),
-                        Text(
-                          'Preview: ',
-                          style: TextStyle(
-                            fontSize: 11,
-                            color: theme.colorScheme.onSurfaceVariant,
+                    if (offerController != null)
+                      SizedBox(
+                        width: isMobile ? double.infinity : 220,
+                        child: TextField(
+                          controller: offerController,
+                          enabled: isEnabled,
+                          onChanged: (_) => setState(() {}),
+                          decoration: InputDecoration(
+                            labelText: 'Offer Subtitle / Badge',
+                            hintText: offerPlaceholder,
+                            prefixIcon: const Icon(Icons.loyalty_rounded, size: 18),
+                            border: const OutlineInputBorder(),
+                            isDense: true,
                           ),
                         ),
-                        Text(
-                          priceController.text.trim().isNotEmpty
-                              ? priceController.text.trim()
-                              : pricePlaceholder,
-                          style: const TextStyle(
-                            fontSize: 12,
-                            fontWeight: FontWeight.bold,
-                          ),
-                        ),
-                        if (offerController != null &&
-                            offerController.text.trim().isNotEmpty) ...[
-                          const SizedBox(width: 8),
-                          Container(
-                            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
-                            decoration: BoxDecoration(
-                              color: accentColor,
-                              borderRadius: BorderRadius.circular(4),
-                            ),
-                            child: Text(
-                              offerController.text.trim(),
-                              style: const TextStyle(
-                                fontSize: 10,
-                                fontWeight: FontWeight.bold,
-                                color: Colors.black87,
-                              ),
-                            ),
-                          ),
-                        ],
-                      ],
+                      ),
+                  ],
+                ),
+                const SizedBox(height: 12),
+                // Mini Live Paywall Option Preview
+                Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+                  decoration: BoxDecoration(
+                    color: isDefault
+                        ? accentColor.withValues(alpha: 0.1)
+                        : theme.colorScheme.surfaceContainerHighest.withValues(alpha: 0.35),
+                    borderRadius: BorderRadius.circular(10),
+                    border: Border.all(
+                      color: isDefault
+                          ? accentColor.withValues(alpha: 0.4)
+                          : Colors.transparent,
                     ),
                   ),
-                ],
-              ),
+                  child: Wrap(
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    spacing: 6,
+                    runSpacing: 4,
+                    children: [
+                      const Icon(Icons.visibility_outlined, size: 14, color: Colors.grey),
+                      Text(
+                        'Paywall Pill: ',
+                        style: TextStyle(
+                          fontSize: 11,
+                          color: theme.colorScheme.onSurfaceVariant,
+                        ),
+                      ),
+                      Text(
+                        title,
+                        style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 12),
+                      ),
+                      Text(
+                        priceController.text.trim().isNotEmpty
+                            ? priceController.text.trim()
+                            : pricePlaceholder,
+                        style: const TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.bold,
+                        ),
+                      ),
+                      if (offerController != null &&
+                          offerController.text.trim().isNotEmpty) ...[
+                        Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
+                          decoration: BoxDecoration(
+                            color: accentColor,
+                            borderRadius: BorderRadius.circular(4),
+                          ),
+                          child: Text(
+                            offerController.text.trim(),
+                            style: const TextStyle(
+                              fontSize: 10,
+                              fontWeight: FontWeight.bold,
+                              color: Colors.black87,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ],
+                  ),
+                ),
+              ],
             ),
           ),
         ],
@@ -1166,22 +1269,24 @@ class _VipSubscriptionScreenState extends State<VipSubscriptionScreen>
                           color: theme.colorScheme.onPrimaryContainer, size: 20),
                     ),
                     const SizedBox(width: 12),
-                    Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          'Default Plan Selection (A/B Conversion Focus)',
-                          style: theme.textTheme.titleMedium?.copyWith(
-                            fontWeight: FontWeight.bold,
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            'Default Plan Selection (A/B Conversion Focus)',
+                            style: theme.textTheme.titleMedium?.copyWith(
+                              fontWeight: FontWeight.bold,
+                            ),
                           ),
-                        ),
-                        Text(
-                          'Pick which tier is pre-selected and emphasized when users hit a paywall in this flavor.',
-                          style: theme.textTheme.bodySmall?.copyWith(
-                            color: theme.colorScheme.onSurfaceVariant,
+                          Text(
+                            'Pick which tier is pre-selected and emphasized when users hit a paywall in this flavor.',
+                            style: theme.textTheme.bodySmall?.copyWith(
+                              color: theme.colorScheme.onSurfaceVariant,
+                            ),
                           ),
-                        ),
-                      ],
+                        ],
+                      ),
                     ),
                   ],
                 ),
@@ -1225,6 +1330,13 @@ class _VipSubscriptionScreenState extends State<VipSubscriptionScreen>
                       icon: Icons.block_flipped,
                       color: Colors.deepOrangeAccent,
                     ),
+                    _buildPlanSelectorPill(
+                      id: 'lifetime',
+                      title: 'Lifetime Pro',
+                      subtitle: 'Permanent all-access',
+                      icon: Icons.all_inclusive_rounded,
+                      color: Colors.indigoAccent,
+                    ),
                   ],
                 ),
               ],
@@ -1249,36 +1361,40 @@ class _VipSubscriptionScreenState extends State<VipSubscriptionScreen>
                 Row(
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
-                    Row(
-                      children: [
-                        Container(
-                          padding: const EdgeInsets.all(8),
-                          decoration: BoxDecoration(
-                            color: Colors.deepOrange.withValues(alpha: 0.15),
-                            borderRadius: BorderRadius.circular(8),
+                    Expanded(
+                      child: Row(
+                        children: [
+                          Container(
+                            padding: const EdgeInsets.all(8),
+                            decoration: BoxDecoration(
+                              color: Colors.deepOrange.withValues(alpha: 0.15),
+                              borderRadius: BorderRadius.circular(8),
+                            ),
+                            child: const Icon(Icons.timer_rounded,
+                                color: Colors.deepOrange, size: 20),
                           ),
-                          child: const Icon(Icons.timer_rounded,
-                              color: Colors.deepOrange, size: 20),
-                        ),
-                        const SizedBox(width: 12),
-                        Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              'Urgency Discount Timer & Promo Headline',
-                              style: theme.textTheme.titleMedium?.copyWith(
-                                fontWeight: FontWeight.bold,
-                              ),
+                          const SizedBox(width: 12),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  'Urgency Discount Timer & Promo Headline',
+                                  style: theme.textTheme.titleMedium?.copyWith(
+                                    fontWeight: FontWeight.bold,
+                                  ),
+                                ),
+                                Text(
+                                  'Display an animated countdown banner at top of paywall to drive quick purchasing decisions.',
+                                  style: theme.textTheme.bodySmall?.copyWith(
+                                    color: theme.colorScheme.onSurfaceVariant,
+                                  ),
+                                ),
+                              ],
                             ),
-                            Text(
-                              'Display an animated countdown banner at top of paywall to drive quick purchasing decisions.',
-                              style: theme.textTheme.bodySmall?.copyWith(
-                                color: theme.colorScheme.onSurfaceVariant,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ],
+                          ),
+                        ],
+                      ),
                     ),
                     Switch(
                       value: _showUrgencyTimer,
@@ -1294,11 +1410,12 @@ class _VipSubscriptionScreenState extends State<VipSubscriptionScreen>
                     runSpacing: 14,
                     children: [
                       SizedBox(
-                        width: isMobile ? double.infinity : 160,
+                        width: isMobile ? double.infinity : 180,
                         child: TextField(
                           controller: _urgencyDurationHours,
                           keyboardType: TextInputType.number,
                           inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+                          onChanged: (_) => setState(() {}),
                           decoration: const InputDecoration(
                             labelText: 'Duration (Hours)',
                             hintText: '24',
@@ -1309,9 +1426,10 @@ class _VipSubscriptionScreenState extends State<VipSubscriptionScreen>
                         ),
                       ),
                       SizedBox(
-                        width: isMobile ? double.infinity : 360,
+                        width: isMobile ? double.infinity : 380,
                         child: TextField(
                           controller: _urgencyHeadline,
+                          onChanged: (_) => setState(() {}),
                           decoration: const InputDecoration(
                             labelText: 'Banner Headline Text',
                             hintText: 'Special Welcome Offer • 65% OFF',
@@ -1320,6 +1438,35 @@ class _VipSubscriptionScreenState extends State<VipSubscriptionScreen>
                             isDense: true,
                           ),
                         ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 12),
+                  // Quick hours preset chips
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 6,
+                    children: [
+                      const Text('Presets: ', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold)),
+                      ActionChip(
+                        label: const Text('12 Hours', style: TextStyle(fontSize: 11)),
+                        visualDensity: VisualDensity.compact,
+                        onPressed: () => setState(() => _urgencyDurationHours.text = '12'),
+                      ),
+                      ActionChip(
+                        label: const Text('24 Hours', style: TextStyle(fontSize: 11)),
+                        visualDensity: VisualDensity.compact,
+                        onPressed: () => setState(() => _urgencyDurationHours.text = '24'),
+                      ),
+                      ActionChip(
+                        label: const Text('48 Hours', style: TextStyle(fontSize: 11)),
+                        visualDensity: VisualDensity.compact,
+                        onPressed: () => setState(() => _urgencyDurationHours.text = '48'),
+                      ),
+                      ActionChip(
+                        label: const Text('72 Hours', style: TextStyle(fontSize: 11)),
+                        visualDensity: VisualDensity.compact,
+                        onPressed: () => setState(() => _urgencyDurationHours.text = '72'),
                       ),
                     ],
                   ),
@@ -1403,69 +1550,443 @@ class _VipSubscriptionScreenState extends State<VipSubscriptionScreen>
             ),
           ),
         ),
+
+        const SizedBox(height: 20),
+
+        // VIP Pass Core Features Reference Card
+        Card(
+          elevation: 0,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(16),
+            side: BorderSide(color: theme.colorScheme.outlineVariant),
+          ),
+          child: Padding(
+            padding: const EdgeInsets.all(20),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Row(
+                  children: [
+                    Icon(Icons.stars_rounded, color: Colors.amber, size: 20),
+                    SizedBox(width: 8),
+                    Text(
+                      'Core VIP Benefits Advertised to Players',
+                      style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 12),
+                _buildBenefitRow(Icons.palette_rounded, 'Unlimited Access to 5,000+ Exclusive Artworks'),
+                _buildBenefitRow(Icons.block_flipped, '100% Ad-Free Experience (No Banners & Interstitials)'),
+                _buildBenefitRow(Icons.auto_awesome_rounded, 'Daily Exclusive Masterpieces & Drops'),
+                _buildBenefitRow(Icons.auto_fix_high_rounded, 'Unlimited Boosters: Hints, Magic Wands & Color Bombs'),
+                _buildBenefitRow(Icons.offline_bolt_rounded, 'Offline Coloring Mode & High-Resolution Save'),
+              ],
+            ),
+          ),
+        ),
       ],
     );
   }
 
-    Widget _buildPlanSelectorPill({
-      required String id,
-      required String title,
-      required String subtitle,
-      required IconData icon,
-      required Color color,
-    }) {
-      final isSelected = _defaultPlan == id;
-      final theme = Theme.of(context);
-      final isMobile = MediaQuery.of(context).size.width < 768;
-
-      return InkWell(
-        borderRadius: BorderRadius.circular(12),
-        onTap: () => setState(() => _defaultPlan = id),
-        child: AnimatedContainer(
-          duration: const Duration(milliseconds: 150),
-          width: isMobile ? double.infinity : 180,
-          padding: const EdgeInsets.all(12),
-          decoration: BoxDecoration(
-            color: isSelected
-                ? color.withValues(alpha: 0.15)
-                : theme.colorScheme.surfaceContainerHighest.withValues(alpha: 0.3),
-            borderRadius: BorderRadius.circular(12),
-            border: Border.all(
-              color: isSelected ? color : theme.colorScheme.outlineVariant,
-              width: isSelected ? 2 : 1,
-            ),
+  Widget _buildBenefitRow(IconData icon, String text) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 4),
+      child: Row(
+        children: [
+          const Icon(Icons.check_circle_rounded, color: Colors.green, size: 16),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Text(text, style: const TextStyle(fontSize: 12.5)),
           ),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
-                  Icon(icon, color: isSelected ? color : Colors.grey, size: 20),
-                  if (isSelected)
-                    Icon(Icons.check_circle_rounded, color: color, size: 18),
-                ],
-              ),
-              const SizedBox(height: 8),
-              Text(
-                title,
-                style: TextStyle(
-                  fontWeight: FontWeight.bold,
-                  fontSize: 13,
-                  color: isSelected ? color : null,
-                ),
-              ),
-              const SizedBox(height: 2),
-              Text(
-                subtitle,
-                style: TextStyle(
-                  fontSize: 10,
-                  color: theme.colorScheme.onSurfaceVariant,
-                ),
-              ),
-            ],
+        ],
+      ),
+    );
+  }
+
+  Widget _buildPlanSelectorPill({
+    required String id,
+    required String title,
+    required String subtitle,
+    required IconData icon,
+    required Color color,
+  }) {
+    final isSelected = _defaultPlan == id;
+    final theme = Theme.of(context);
+    final isMobile = MediaQuery.of(context).size.width < 768;
+
+    return InkWell(
+      borderRadius: BorderRadius.circular(12),
+      onTap: () => setState(() => _defaultPlan = id),
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 150),
+        width: isMobile ? double.infinity : 180,
+        padding: const EdgeInsets.all(12),
+        decoration: BoxDecoration(
+          color: isSelected
+              ? color.withValues(alpha: 0.15)
+              : theme.colorScheme.surfaceContainerHighest.withValues(alpha: 0.3),
+          borderRadius: BorderRadius.circular(12),
+          border: Border.all(
+            color: isSelected ? color : theme.colorScheme.outlineVariant,
+            width: isSelected ? 2 : 1,
           ),
         ),
-      );
-    }
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                Icon(icon, color: isSelected ? color : Colors.grey, size: 20),
+                if (isSelected)
+                  Icon(Icons.check_circle_rounded, color: color, size: 18),
+              ],
+            ),
+            const SizedBox(height: 8),
+            Text(
+              title,
+              style: TextStyle(
+                fontWeight: FontWeight.bold,
+                fontSize: 13,
+                color: isSelected ? color : null,
+              ),
+            ),
+            const SizedBox(height: 2),
+            Text(
+              subtitle,
+              style: TextStyle(
+                fontSize: 10,
+                color: theme.colorScheme.onSurfaceVariant,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _PreviewPlanItem {
+  final String id;
+  final String title;
+  final String price;
+  final String offer;
+  final bool isBestValue;
+
+  _PreviewPlanItem({
+    required this.id,
+    required this.title,
+    required this.price,
+    required this.offer,
+    required this.isBestValue,
+  });
+}
+
+/// Realistic simulation of the mobile in-app VIP Pass Paywall
+class _VipPaywallLivePreviewSheet extends StatelessWidget {
+  final bool isEnabled;
+  final String defaultPlan;
+  final bool showUrgencyTimer;
+  final String urgencyHours;
+  final String urgencyHeadline;
+  final List<_PreviewPlanItem> plans;
+
+  const _VipPaywallLivePreviewSheet({
+    required this.isEnabled,
+    required this.defaultPlan,
+    required this.showUrgencyTimer,
+    required this.urgencyHours,
+    required this.urgencyHeadline,
+    required this.plans,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final isMobile = MediaQuery.of(context).size.width < 768;
+
+    return Container(
+      constraints: BoxConstraints(
+        maxHeight: MediaQuery.of(context).size.height * 0.9,
+        maxWidth: 580,
+      ),
+      margin: EdgeInsets.all(isMobile ? 0 : 20),
+      decoration: BoxDecoration(
+        color: const Color(0xFF10131E),
+        borderRadius: BorderRadius.vertical(
+          top: const Radius.circular(24),
+          bottom: Radius.circular(isMobile ? 0 : 24),
+        ),
+        boxShadow: const [
+          BoxShadow(
+            color: Colors.black54,
+            blurRadius: 24,
+            offset: Offset(0, 8),
+          ),
+        ],
+      ),
+      child: Column(
+        children: [
+          // Drag handle
+          Container(
+            margin: const EdgeInsets.only(top: 12, bottom: 6),
+            width: 40,
+            height: 4,
+            decoration: BoxDecoration(
+              color: Colors.white24,
+              borderRadius: BorderRadius.circular(2),
+            ),
+          ),
+          // Top bar with close button
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 16),
+            child: Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                const Row(
+                  children: [
+                    Icon(Icons.phone_iphone_rounded, color: Colors.amber, size: 18),
+                    SizedBox(width: 8),
+                    Text(
+                      'In-App Paywall Simulator',
+                      style: TextStyle(color: Colors.white70, fontSize: 13, fontWeight: FontWeight.bold),
+                    ),
+                  ],
+                ),
+                IconButton(
+                  icon: const Icon(Icons.close_rounded, color: Colors.white70),
+                  onPressed: () => Navigator.pop(context),
+                ),
+              ],
+            ),
+          ),
+          if (!isEnabled)
+            Container(
+              width: double.infinity,
+              padding: const EdgeInsets.all(8),
+              color: Colors.red.shade900,
+              child: const Text(
+                'NOTE: VIP is currently disabled globally. Players will not see this paywall.',
+                textAlign: TextAlign.center,
+                style: TextStyle(color: Colors.white, fontSize: 11, fontWeight: FontWeight.bold),
+              ),
+            ),
+          if (showUrgencyTimer)
+            Container(
+              width: double.infinity,
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+              decoration: BoxDecoration(
+                gradient: LinearGradient(
+                  colors: [Colors.deepOrange.shade800, Colors.red.shade700],
+                ),
+              ),
+              child: Row(
+                children: [
+                  const Icon(Icons.local_fire_department_rounded, color: Colors.amber, size: 18),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      urgencyHeadline.isNotEmpty ? urgencyHeadline : 'Special Welcome Offer • 65% OFF',
+                      style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 12),
+                    ),
+                  ),
+                  Text(
+                    '${urgencyHours.isNotEmpty ? urgencyHours : "24"}:00:00',
+                    style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 11),
+                  ),
+                ],
+              ),
+            ),
+          // Scrollable Paywall Body
+          Expanded(
+            child: ListView(
+              padding: const EdgeInsets.all(20),
+              children: [
+                // Crown Hero
+                Center(
+                  child: Container(
+                    padding: const EdgeInsets.all(16),
+                    decoration: BoxDecoration(
+                      shape: BoxShape.circle,
+                      gradient: RadialGradient(
+                        colors: [
+                          Colors.amber.withValues(alpha: 0.35),
+                          Colors.transparent,
+                        ],
+                      ),
+                    ),
+                    child: const Icon(
+                      Icons.workspace_premium_rounded,
+                      color: Colors.amber,
+                      size: 54,
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 6),
+                const Text(
+                  'Unlock Pixel VIP Pass',
+                  textAlign: TextAlign.center,
+                  style: TextStyle(
+                    color: Colors.white,
+                    fontSize: 22,
+                    fontWeight: FontWeight.bold,
+                  ),
+                ),
+                const SizedBox(height: 4),
+                const Text(
+                  'Access 5,000+ master artworks, ad-free coloring, and unlimited powerups',
+                  textAlign: TextAlign.center,
+                  style: TextStyle(color: Colors.white60, fontSize: 12),
+                ),
+                const SizedBox(height: 20),
+                // Features
+                Container(
+                  padding: const EdgeInsets.all(16),
+                  decoration: BoxDecoration(
+                    color: const Color(0xFF1B2032),
+                    borderRadius: BorderRadius.circular(16),
+                    border: Border.all(color: Colors.white10),
+                  ),
+                  child: Column(
+                    children: [
+                      _previewPerk('All 5,000+ Artworks Unlocked', Icons.lock_open_rounded),
+                      const SizedBox(height: 10),
+                      _previewPerk('100% Ad-Free Experience', Icons.block_flipped),
+                      const SizedBox(height: 10),
+                      _previewPerk('Unlimited Hints & Magic Wands', Icons.auto_fix_high_rounded),
+                      const SizedBox(height: 10),
+                      _previewPerk('Daily Exclusive VIP Masterpieces', Icons.star_rounded),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 20),
+                // Plan Options
+                for (final p in plans) ...[
+                  _buildPreviewPlanCard(p, isSelected: p.id == defaultPlan),
+                  const SizedBox(height: 10),
+                ],
+                const SizedBox(height: 14),
+                // Mock Continue CTA
+                Container(
+                  width: double.infinity,
+                  padding: const EdgeInsets.symmetric(vertical: 14),
+                  decoration: BoxDecoration(
+                    gradient: const LinearGradient(
+                      colors: [Color(0xFFFFC107), Color(0xFFFF9800)],
+                    ),
+                    borderRadius: BorderRadius.circular(14),
+                    boxShadow: [
+                      BoxShadow(
+                        color: Colors.amber.withValues(alpha: 0.35),
+                        blurRadius: 14,
+                        offset: const Offset(0, 4),
+                      ),
+                    ],
+                  ),
+                  child: const Text(
+                    'CONTINUE',
+                    textAlign: TextAlign.center,
+                    style: TextStyle(
+                      color: Colors.black87,
+                      fontWeight: FontWeight.w900,
+                      fontSize: 15,
+                      letterSpacing: 1.1,
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 12),
+                const Text(
+                  'Auto-renewable subscription • Cancel anytime in Google Play Store',
+                  textAlign: TextAlign.center,
+                  style: TextStyle(color: Colors.white38, fontSize: 10),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  static Widget _previewPerk(String text, IconData icon) {
+    return Row(
+      children: [
+        Icon(icon, color: Colors.amber, size: 16),
+        const SizedBox(width: 10),
+        Expanded(
+          child: Text(text, style: const TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.w500)),
+        ),
+      ],
+    );
+  }
+
+  static Widget _buildPreviewPlanCard(_PreviewPlanItem plan, {required bool isSelected}) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+      decoration: BoxDecoration(
+        color: isSelected ? const Color(0xFF2B2516) : const Color(0xFF1B2032),
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(
+          color: isSelected ? Colors.amber : Colors.white12,
+          width: isSelected ? 2 : 1,
+        ),
+      ),
+      child: Row(
+        children: [
+          Icon(
+            isSelected ? Icons.check_circle_rounded : Icons.radio_button_unchecked,
+            color: isSelected ? Colors.amber : Colors.white38,
+            size: 20,
+          ),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Wrap(
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  spacing: 8,
+                  runSpacing: 4,
+                  children: [
+                    Text(
+                      plan.title,
+                      style: const TextStyle(
+                        color: Colors.white,
+                        fontWeight: FontWeight.bold,
+                        fontSize: 13,
+                      ),
+                    ),
+                    if (plan.offer.isNotEmpty)
+                      Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                        decoration: BoxDecoration(
+                          color: Colors.amber,
+                          borderRadius: BorderRadius.circular(4),
+                        ),
+                        child: Text(
+                          plan.offer,
+                          style: const TextStyle(
+                            color: Colors.black87,
+                            fontWeight: FontWeight.bold,
+                            fontSize: 9,
+                          ),
+                        ),
+                      ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+          Text(
+            plan.price,
+            style: TextStyle(
+              color: isSelected ? Colors.amber : Colors.white70,
+              fontWeight: FontWeight.bold,
+              fontSize: 13,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
 }

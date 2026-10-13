@@ -25,56 +25,56 @@ class _EconomyScreenState extends State<EconomyScreen>
 
   String get _flavorId => context.read<AdminState>().flavor.id;
 
-  static const _groups = <String, ({IconData icon, Color color, List<(String, String, int)> items})>{
+  static const _groups = <String, ({IconData icon, Color color, List<(String, String, int, String)> items})>{
     'Earning diamonds': (
       icon: Icons.monetization_on_rounded,
       color: Colors.green,
       items: [
-        ('startingDiamonds', 'Starting balance (fresh installs)', 320),
-        ('diamondsPerCompletion', 'Per artwork completion', 50),
-        ('diamondsDailyBonus', 'Daily art bonus', 25),
-        ('diamondsPerLevelUp', 'Per level-up', 50),
-        ('diamondsPerAchievement', 'Per achievement', 15),
-        ('doubleRewardMultiplier', '"Watch ad to double" multiplier', 2),
+        ('startingDiamonds', 'Starting balance (fresh installs)', 320, '💎 initial player balance'),
+        ('diamondsPerCompletion', 'Per artwork completion', 50, '💎 awarded after 100% completion'),
+        ('diamondsDailyBonus', 'Daily art bonus', 25, '💎 awarded for daily puzzle check-in'),
+        ('diamondsPerLevelUp', 'Per level-up reward', 50, '💎 bonus on player level threshold'),
+        ('diamondsPerAchievement', 'Per achievement unlocked', 15, '💎 trophy milestone bonus'),
+        ('doubleRewardMultiplier', '"Watch ad to double" multiplier', 2, 'x multiplier on victory screen'),
       ],
     ),
     'Shop prices (diamonds)': (
       icon: Icons.storefront_rounded,
       color: Colors.blue,
       items: [
-        ('diamondCostUnlockArt', 'Unlock a premium artwork', 200),
-        ('diamondCostHint', 'Hint powerup', 30),
-        ('diamondCostWand', 'Magic wand powerup', 40),
-        ('diamondCostBomb', 'Bomb powerup', 40),
-        ('diamondCostBrush', 'Brush powerup', 40),
+        ('diamondCostUnlockArt', 'Unlock a premium artwork', 200, '💎 cost to unlock single VIP/locked art'),
+        ('diamondCostHint', 'Hint powerup price', 30, '💎 highlights next cell number'),
+        ('diamondCostWand', 'Magic wand powerup price', 40, '💎 auto-colors contiguous cluster'),
+        ('diamondCostBomb', 'Bomb powerup price', 40, '💎 auto-colors 3x3 surrounding zone'),
+        ('diamondCostBrush', 'Brush powerup price', 40, '💎 fast-drag coloring tool'),
       ],
     ),
     'Rewarded ads & purchases': (
       icon: Icons.card_giftcard_rounded,
       color: Colors.orange,
       items: [
-        ('hintsPerRewardedAd', 'Hints per rewarded ad', 3),
-        ('wandsPerRewardedAd', 'Wands per rewarded ad', 2),
-        ('hintsPerPurchase', 'Hints per IAP pack', 5),
-        ('wandsPerPurchase', 'Wands per IAP pack', 10),
+        ('hintsPerRewardedAd', 'Hints per rewarded ad', 3, 'powerup items received per video ad'),
+        ('wandsPerRewardedAd', 'Wands per rewarded ad', 2, 'powerup items received per video ad'),
+        ('hintsPerPurchase', 'Hints per IAP pack', 5, 'bundled booster bonus items'),
+        ('wandsPerPurchase', 'Wands per IAP pack', 10, 'bundled booster bonus items'),
       ],
     ),
-    'XP & levels': (
+    'XP & level progression': (
       icon: Icons.trending_up_rounded,
       color: Colors.purple,
       items: [
-        ('xpPerCell', 'XP per colored cell', 1),
-        ('xpPerCompletion', 'XP per artwork completion', 100),
-        ('xpLevelDivisor', 'Level curve divisor', 100),
+        ('xpPerCell', 'XP per colored cell', 1, 'XP points per pixel colored'),
+        ('xpPerCompletion', 'XP per artwork completion', 100, 'XP points per completed canvas'),
+        ('xpLevelDivisor', 'Level curve divisor', 100, 'formula: level = sqrt(xp / divisor)'),
       ],
     ),
     'Milestone gifts (30% / 65% / 100%)': (
       icon: Icons.military_tech_rounded,
       color: Colors.amber,
       items: [
-        ('milestone30Bomb', 'Bombs gift at 30%', 1),
-        ('milestone65Diamonds', 'Diamonds gift at 65%', 20),
-        ('milestone100Diamonds', 'Diamonds gift at 100%', 30),
+        ('milestone30Bomb', 'Bombs gift at 30% progress', 1, '💣 in-progress morale booster'),
+        ('milestone65Diamonds', 'Diamonds gift at 65% progress', 20, '💎 mid-way milestone reward'),
+        ('milestone100Diamonds', 'Diamonds gift at 100% completion', 30, '💎 completion chest diamonds'),
       ],
     ),
   };
@@ -111,7 +111,7 @@ class _EconomyScreenState extends State<EconomyScreen>
     setState(() {
       _isShopEnabled = config.isShopEnabled;
       for (final group in _groups.values) {
-        for (final (key, _, _) in group.items) {
+        for (final (key, _, _, _) in group.items) {
           _fields[key] = TextEditingController(text: '${map[key]}');
         }
       }
@@ -258,7 +258,13 @@ class _EconomyScreenState extends State<EconomyScreen>
     showDialog(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: const Text('Reset Diamond Shop to Defaults?'),
+        title: const Row(
+          children: [
+            Icon(Icons.restore_rounded, color: Colors.redAccent),
+            SizedBox(width: 8),
+            Text('Reset Diamond Shop to Defaults?'),
+          ],
+        ),
         content: const Text(
           'This will restore all economy parameters and diamond IAP packs to the hardcoded app defaults. Unsaved changes will be lost.',
         ),
@@ -282,6 +288,12 @@ class _EconomyScreenState extends State<EconomyScreen>
                   _packControllers.add(_DiamondPackControllers.fromConfig(pack));
                 }
               });
+              ScaffoldMessenger.of(context).showSnackBar(
+                const SnackBar(
+                  content: Text('Restored hardcoded economy and diamond shop defaults'),
+                  behavior: SnackBarBehavior.floating,
+                ),
+              );
             },
             child: const Text('Reset to Defaults'),
           ),
@@ -310,6 +322,29 @@ class _EconomyScreenState extends State<EconomyScreen>
     });
   }
 
+  void _showLiveShopPreviewModal() {
+    showModalBottomSheet(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.transparent,
+      builder: (ctx) => _DiamondShopLivePreviewSheet(
+        isShopEnabled: _isShopEnabled,
+        packs: _packControllers.map((pc) {
+          return DiamondPackConfig(
+            productId: pc.productId.text.trim(),
+            amount: int.tryParse(pc.amount.text.trim()) ?? 500,
+            title: pc.title.text.trim().isNotEmpty ? pc.title.text.trim() : 'Diamond Pack',
+            badge: pc.badge.text.trim(),
+            bonusText: pc.bonusText.text.trim(),
+            isFeatured: pc.isFeatured,
+            bonusBombs: int.tryParse(pc.bonusBombs.text.trim()) ?? 0,
+            bonusWands: int.tryParse(pc.bonusWands.text.trim()) ?? 0,
+          );
+        }).toList(),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     if (_loading) return const Center(child: CircularProgressIndicator());
@@ -320,9 +355,9 @@ class _EconomyScreenState extends State<EconomyScreen>
     return ListView(
       padding: EdgeInsets.all(isMobile ? 16 : 24),
       children: [
-        // Header Card
+        // Header Card with Brand Tint & Metrics
         Container(
-          padding: const EdgeInsets.all(20),
+          padding: EdgeInsets.all(isMobile ? 16 : 20),
           decoration: BoxDecoration(
             gradient: LinearGradient(
               colors: [
@@ -365,11 +400,14 @@ class _EconomyScreenState extends State<EconomyScreen>
                       children: [
                         Row(
                           children: [
-                            Text(
-                              'Diamond Shop & In-Game Economy',
-                              style: theme.textTheme.headlineSmall?.copyWith(
-                                fontWeight: FontWeight.bold,
-                                fontSize: isMobile ? 18 : 22,
+                            Flexible(
+                              child: Text(
+                                'Diamond Shop & Economy',
+                                style: theme.textTheme.headlineSmall?.copyWith(
+                                  fontWeight: FontWeight.bold,
+                                  fontSize: isMobile ? 18 : 22,
+                                ),
+                                overflow: TextOverflow.ellipsis,
                               ),
                             ),
                             const SizedBox(width: 8),
@@ -393,9 +431,10 @@ class _EconomyScreenState extends State<EconomyScreen>
                         ),
                         const SizedBox(height: 4),
                         Text(
-                          'Configure consumable diamond IAP packs, shop prices, earning rates, rewards, and XP progression.',
+                          'Configure consumable diamond packs, shop prices, earning multipliers, and powerup balancing.',
                           style: theme.textTheme.bodyMedium?.copyWith(
                             color: theme.colorScheme.onSurfaceVariant,
+                            fontSize: isMobile ? 12 : 13,
                           ),
                         ),
                       ],
@@ -404,6 +443,41 @@ class _EconomyScreenState extends State<EconomyScreen>
                 ],
               ),
               const SizedBox(height: 16),
+              // Live Summary Badges
+              Wrap(
+                spacing: 10,
+                runSpacing: 8,
+                children: [
+                  _buildMetricBadge(
+                    icon: _isShopEnabled ? Icons.storefront_rounded : Icons.storefront_outlined,
+                    label: 'Shop Status',
+                    value: _isShopEnabled ? 'ACTIVE' : 'DISABLED',
+                    color: _isShopEnabled ? Colors.green : Colors.orange,
+                  ),
+                  _buildMetricBadge(
+                    icon: Icons.diamond_rounded,
+                    label: 'Packs Available',
+                    value: '${_packControllers.length} Packs',
+                    color: Colors.cyan,
+                  ),
+                  _buildMetricBadge(
+                    icon: Icons.star_rounded,
+                    label: 'Featured Pack',
+                    value: _packControllers.any((p) => p.isFeatured)
+                        ? _packControllers.firstWhere((p) => p.isFeatured).title.text.trim()
+                        : 'None Set',
+                    color: Colors.amber,
+                  ),
+                  ActionChip(
+                    avatar: const Icon(Icons.remove_red_eye_rounded, size: 16, color: Colors.cyan),
+                    label: const Text('Live Shop Preview', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold)),
+                    backgroundColor: Colors.cyan.withValues(alpha: 0.1),
+                    side: BorderSide(color: Colors.cyan.withValues(alpha: 0.4)),
+                    onPressed: _showLiveShopPreviewModal,
+                  ),
+                ],
+              ),
+              const SizedBox(height: 14),
               // Master Shop Status Banner
               Container(
                 padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
@@ -421,7 +495,7 @@ class _EconomyScreenState extends State<EconomyScreen>
                 child: Row(
                   children: [
                     Icon(
-                      _isShopEnabled ? Icons.storefront_rounded : Icons.storefront_outlined,
+                      _isShopEnabled ? Icons.check_circle_rounded : Icons.block_rounded,
                       color: _isShopEnabled ? Colors.green : Colors.orange,
                       size: 22,
                     ),
@@ -486,11 +560,11 @@ class _EconomyScreenState extends State<EconomyScreen>
             tabs: [
               Tab(
                 icon: const Icon(Icons.diamond_outlined, size: 18),
-                text: isMobile ? 'Diamond Packs' : 'Diamond IAP Packs & Bundles',
+                text: isMobile ? 'Diamond Packs (${_packControllers.length})' : 'Diamond IAP Packs & Bundles (${_packControllers.length})',
               ),
               Tab(
                 icon: const Icon(Icons.tune_rounded, size: 18),
-                text: isMobile ? 'Economy Values' : 'Economy & Balancing Values',
+                text: isMobile ? 'Economy Balancing' : 'Economy & Progression Balancing',
               ),
             ],
           ),
@@ -596,6 +670,49 @@ class _EconomyScreenState extends State<EconomyScreen>
     );
   }
 
+  Widget _buildMetricBadge({
+    required IconData icon,
+    required String label,
+    required String value,
+    required Color color,
+  }) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+      decoration: BoxDecoration(
+        color: color.withValues(alpha: 0.1),
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(color: color.withValues(alpha: 0.3)),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(icon, size: 15, color: color),
+          const SizedBox(width: 6),
+          Flexible(
+            child: Text.rich(
+              TextSpan(
+                text: '$label: ',
+                style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w500),
+                children: [
+                  TextSpan(
+                    text: value,
+                    style: TextStyle(
+                      fontSize: 11,
+                      fontWeight: FontWeight.bold,
+                      color: color,
+                    ),
+                  ),
+                ],
+              ),
+              overflow: TextOverflow.ellipsis,
+              maxLines: 1,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
   // TAB 1: Diamond Packs
   Widget _buildPacksTab(BuildContext context, bool isMobile, dynamic flavor) {
     final theme = Theme.of(context);
@@ -607,8 +724,11 @@ class _EconomyScreenState extends State<EconomyScreen>
             ? Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  Wrap(
+                    alignment: WrapAlignment.spaceBetween,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    spacing: 8,
+                    runSpacing: 8,
                     children: [
                       Text(
                         'Diamond Packs (${_packControllers.length})',
@@ -625,7 +745,7 @@ class _EconomyScreenState extends State<EconomyScreen>
                   ),
                   const SizedBox(height: 4),
                   Text(
-                    'Products displayed in the Diamond Shop with Play Store IDs and bonuses.',
+                    'Products displayed in the Diamond Shop with Play Store IDs, bonuses, and badges.',
                     style: theme.textTheme.bodySmall?.copyWith(
                       color: theme.colorScheme.onSurfaceVariant,
                     ),
@@ -692,6 +812,7 @@ class _EconomyScreenState extends State<EconomyScreen>
   Widget _buildPackCard(int i, bool isMobile) {
     final pc = _packControllers[i];
     final theme = Theme.of(context);
+    final amt = int.tryParse(pc.amount.text.trim()) ?? 0;
 
     return Container(
       decoration: BoxDecoration(
@@ -706,8 +827,8 @@ class _EconomyScreenState extends State<EconomyScreen>
         boxShadow: pc.isFeatured
             ? [
                 BoxShadow(
-                  color: Colors.amber.withValues(alpha: 0.15),
-                  blurRadius: 10,
+                  color: Colors.amber.withValues(alpha: 0.18),
+                  blurRadius: 12,
                   offset: const Offset(0, 4),
                 )
               ]
@@ -715,7 +836,7 @@ class _EconomyScreenState extends State<EconomyScreen>
       ),
       child: Column(
         children: [
-          // Pack Header
+          // Pack Header with Diamond Icon tier
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
             child: isMobile
@@ -724,16 +845,29 @@ class _EconomyScreenState extends State<EconomyScreen>
                     children: [
                       Row(
                         children: [
-                          CircleAvatar(
-                            radius: 13,
-                            backgroundColor: theme.colorScheme.primaryContainer,
-                            child: Text(
-                              '#${i + 1}',
-                              style: TextStyle(
-                                fontSize: 11,
-                                fontWeight: FontWeight.bold,
-                                color: theme.colorScheme.onPrimaryContainer,
+                          Container(
+                            padding: const EdgeInsets.all(8),
+                            decoration: BoxDecoration(
+                              color: pc.isFeatured
+                                  ? Colors.amber.withValues(alpha: 0.18)
+                                  : Colors.cyan.withValues(alpha: 0.15),
+                              borderRadius: BorderRadius.circular(10),
+                              border: Border.all(
+                                color: pc.isFeatured
+                                    ? Colors.amber.withValues(alpha: 0.5)
+                                    : Colors.cyan.withValues(alpha: 0.3),
                               ),
+                            ),
+                            child: Icon(
+                              amt >= 10000
+                                  ? Icons.workspace_premium_rounded
+                                  : (amt >= 2000
+                                      ? Icons.diamond_rounded
+                                      : Icons.diamond_outlined),
+                              size: 20,
+                              color: pc.isFeatured
+                                  ? Colors.amber.shade800
+                                  : Colors.cyan,
                             ),
                           ),
                           const SizedBox(width: 10),
@@ -757,18 +891,23 @@ class _EconomyScreenState extends State<EconomyScreen>
                         ],
                       ),
                       const SizedBox(height: 6),
-                      Row(
+                      Wrap(
+                        spacing: 8,
+                        runSpacing: 4,
+                        crossAxisAlignment: WrapCrossAlignment.center,
                         children: [
                           FilterChip(
                             avatar: Icon(
-                              pc.isFeatured ? Icons.star_rounded : Icons.star_border_rounded,
+                              pc.isFeatured
+                                  ? Icons.star_rounded
+                                  : Icons.star_border_rounded,
                               size: 15,
                               color: pc.isFeatured ? Colors.amber : null,
                             ),
                             selected: pc.isFeatured,
-                            label: const Text('Gold Glow', style: TextStyle(fontSize: 11)),
+                            label: const Text('Gold Glow',
+                                style: TextStyle(fontSize: 11)),
                             visualDensity: VisualDensity.compact,
-                            padding: EdgeInsets.zero,
                             onSelected: (val) {
                               setState(() {
                                 pc.isFeatured = val;
@@ -776,104 +915,151 @@ class _EconomyScreenState extends State<EconomyScreen>
                             },
                           ),
                           if (pc.isFeatured) ...[
-                            const SizedBox(width: 8),
                             Container(
                               padding: const EdgeInsets.symmetric(
-                                  horizontal: 6, vertical: 2),
+                                  horizontal: 7, vertical: 2),
                               decoration: BoxDecoration(
                                 color: Colors.amber.withValues(alpha: 0.2),
                                 borderRadius: BorderRadius.circular(6),
                                 border: Border.all(
-                                    color: Colors.amber.withValues(alpha: 0.5)),
+                                    color: Colors.amber.withValues(alpha: 0.6)),
                               ),
-                              child: const Text(
-                                'FEATURED',
-                                style: TextStyle(
-                                  fontSize: 9,
-                                  fontWeight: FontWeight.bold,
-                                  color: Colors.amber,
-                                ),
+                              child: const Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Icon(Icons.star_rounded,
+                                      color: Colors.amber, size: 12),
+                                  SizedBox(width: 3),
+                                  Text(
+                                    'FEATURED HERO',
+                                    style: TextStyle(
+                                      fontSize: 9,
+                                      fontWeight: FontWeight.bold,
+                                      color: Colors.amber,
+                                    ),
+                                  ),
+                                ],
                               ),
                             ),
                           ],
+                          Text(
+                            'SKU: ${pc.productId.text.trim().isNotEmpty ? pc.productId.text.trim() : "Not set"} • ${pc.amount.text.trim().isNotEmpty ? pc.amount.text.trim() : "0"} 💎',
+                            style: TextStyle(
+                              fontSize: 11,
+                              color: theme.colorScheme.onSurfaceVariant,
+                              fontFamily: 'monospace',
+                            ),
+                          ),
                         ],
                       ),
                     ],
                   )
                 : Row(
                     children: [
-                      CircleAvatar(
-                        radius: 14,
-                        backgroundColor: theme.colorScheme.primaryContainer,
-                        child: Text(
-                          '#${i + 1}',
-                          style: TextStyle(
-                            fontSize: 11,
-                            fontWeight: FontWeight.bold,
-                            color: theme.colorScheme.onPrimaryContainer,
+                      Container(
+                        padding: const EdgeInsets.all(8),
+                        decoration: BoxDecoration(
+                          color: pc.isFeatured
+                              ? Colors.amber.withValues(alpha: 0.18)
+                              : Colors.cyan.withValues(alpha: 0.15),
+                          borderRadius: BorderRadius.circular(10),
+                          border: Border.all(
+                            color: pc.isFeatured
+                                ? Colors.amber.withValues(alpha: 0.5)
+                                : Colors.cyan.withValues(alpha: 0.3),
                           ),
+                        ),
+                        child: Icon(
+                          amt >= 10000
+                              ? Icons.workspace_premium_rounded
+                              : (amt >= 2000
+                                  ? Icons.diamond_rounded
+                                  : Icons.diamond_outlined),
+                          size: 20,
+                          color: pc.isFeatured
+                              ? Colors.amber.shade800
+                              : Colors.cyan,
                         ),
                       ),
                       const SizedBox(width: 12),
                       Expanded(
-                        child: Row(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
+                            Row(
+                              children: [
+                                Flexible(
+                                  child: Text(
+                                    pc.title.text.trim().isNotEmpty
+                                        ? pc.title.text.trim()
+                                        : 'Pack #${i + 1}',
+                                    style: theme.textTheme.titleMedium?.copyWith(
+                                      fontWeight: FontWeight.bold,
+                                    ),
+                                    overflow: TextOverflow.ellipsis,
+                                  ),
+                                ),
+                                if (pc.isFeatured) ...[
+                                  const SizedBox(width: 8),
+                                  Container(
+                                    padding: const EdgeInsets.symmetric(
+                                        horizontal: 7, vertical: 2),
+                                    decoration: BoxDecoration(
+                                      color: Colors.amber.withValues(alpha: 0.2),
+                                      borderRadius: BorderRadius.circular(6),
+                                      border: Border.all(
+                                          color: Colors.amber.withValues(alpha: 0.6)),
+                                    ),
+                                    child: const Row(
+                                      mainAxisSize: MainAxisSize.min,
+                                      children: [
+                                        Icon(Icons.star_rounded,
+                                            color: Colors.amber, size: 12),
+                                        SizedBox(width: 3),
+                                        Text(
+                                          'FEATURED HERO',
+                                          style: TextStyle(
+                                            fontSize: 9,
+                                            fontWeight: FontWeight.bold,
+                                            color: Colors.amber,
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                ],
+                              ],
+                            ),
                             Text(
-                              pc.title.text.trim().isNotEmpty
-                                  ? pc.title.text.trim()
-                                  : 'Pack #${i + 1}',
-                              style: theme.textTheme.titleMedium?.copyWith(
-                                fontWeight: FontWeight.bold,
+                              'SKU: ${pc.productId.text.trim().isNotEmpty ? pc.productId.text.trim() : "Not set"} • ${pc.amount.text.trim().isNotEmpty ? pc.amount.text.trim() : "0"} 💎',
+                              style: TextStyle(
+                                fontSize: 11,
+                                color: theme.colorScheme.onSurfaceVariant,
+                                fontFamily: 'monospace',
                               ),
                             ),
-                            if (pc.isFeatured) ...[
-                              const SizedBox(width: 8),
-                              Container(
-                                padding: const EdgeInsets.symmetric(
-                                    horizontal: 8, vertical: 2),
-                                decoration: BoxDecoration(
-                                  color: Colors.amber.withValues(alpha: 0.2),
-                                  borderRadius: BorderRadius.circular(6),
-                                  border: Border.all(
-                                      color: Colors.amber.withValues(alpha: 0.5)),
-                                ),
-                                child: const Row(
-                                  mainAxisSize: MainAxisSize.min,
-                                  children: [
-                                    Icon(Icons.star_rounded,
-                                        color: Colors.amber, size: 12),
-                                    SizedBox(width: 4),
-                                    Text(
-                                      'FEATURED GLOW',
-                                      style: TextStyle(
-                                        fontSize: 9,
-                                        fontWeight: FontWeight.bold,
-                                        color: Colors.amber,
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                              ),
-                            ],
                           ],
                         ),
                       ),
-                      // Featured toggle chip
                       FilterChip(
                         avatar: Icon(
-                          pc.isFeatured ? Icons.star_rounded : Icons.star_border_rounded,
-                          size: 16,
+                          pc.isFeatured
+                              ? Icons.star_rounded
+                              : Icons.star_border_rounded,
+                          size: 15,
                           color: pc.isFeatured ? Colors.amber : null,
                         ),
                         selected: pc.isFeatured,
-                        label: const Text('Gold Glow', style: TextStyle(fontSize: 11)),
+                        label: const Text('Gold Glow',
+                            style: TextStyle(fontSize: 11)),
+                        visualDensity: VisualDensity.compact,
                         onSelected: (val) {
                           setState(() {
                             pc.isFeatured = val;
                           });
                         },
                       ),
-                      const SizedBox(width: 8),
+                      const SizedBox(width: 6),
                       IconButton(
                         icon: const Icon(Icons.delete_outline_rounded,
                             color: Colors.redAccent, size: 20),
@@ -900,7 +1086,7 @@ class _EconomyScreenState extends State<EconomyScreen>
                         controller: pc.productId,
                         onChanged: (_) => setState(() {}),
                         decoration: const InputDecoration(
-                          labelText: 'Product ID (IAP SKU)',
+                          labelText: 'Product ID (Play Store SKU)',
                           hintText: 'pixel_art_diamonds_500',
                           prefixIcon: Icon(Icons.tag_rounded, size: 18),
                           border: OutlineInputBorder(),
@@ -909,7 +1095,7 @@ class _EconomyScreenState extends State<EconomyScreen>
                       ),
                     ),
                     SizedBox(
-                      width: isMobile ? double.infinity : 150,
+                      width: isMobile ? double.infinity : 160,
                       child: TextField(
                         controller: pc.amount,
                         keyboardType: TextInputType.number,
@@ -918,6 +1104,7 @@ class _EconomyScreenState extends State<EconomyScreen>
                         decoration: const InputDecoration(
                           labelText: 'Diamonds Amount',
                           hintText: '500',
+                          suffixText: '💎',
                           prefixIcon: Icon(Icons.diamond_rounded,
                               size: 18, color: Colors.cyan),
                           border: OutlineInputBorder(),
@@ -926,7 +1113,7 @@ class _EconomyScreenState extends State<EconomyScreen>
                       ),
                     ),
                     SizedBox(
-                      width: isMobile ? double.infinity : 200,
+                      width: isMobile ? double.infinity : 220,
                       child: TextField(
                         controller: pc.title,
                         onChanged: (_) => setState(() {}),
@@ -940,7 +1127,7 @@ class _EconomyScreenState extends State<EconomyScreen>
                       ),
                     ),
                     SizedBox(
-                      width: isMobile ? double.infinity : 160,
+                      width: isMobile ? double.infinity : 170,
                       child: TextField(
                         controller: pc.badge,
                         onChanged: (_) => setState(() {}),
@@ -954,7 +1141,7 @@ class _EconomyScreenState extends State<EconomyScreen>
                       ),
                     ),
                     SizedBox(
-                      width: isMobile ? double.infinity : 160,
+                      width: isMobile ? double.infinity : 170,
                       child: TextField(
                         controller: pc.bonusText,
                         onChanged: (_) => setState(() {}),
@@ -968,7 +1155,7 @@ class _EconomyScreenState extends State<EconomyScreen>
                       ),
                     ),
                     SizedBox(
-                      width: isMobile ? double.infinity : 130,
+                      width: isMobile ? double.infinity : 140,
                       child: TextField(
                         controller: pc.bonusBombs,
                         keyboardType: TextInputType.number,
@@ -977,6 +1164,7 @@ class _EconomyScreenState extends State<EconomyScreen>
                         decoration: const InputDecoration(
                           labelText: 'Bonus Bombs',
                           hintText: '0',
+                          suffixText: '💣',
                           prefixIcon: Icon(Icons.circle_rounded,
                               size: 14, color: Colors.deepOrange),
                           border: OutlineInputBorder(),
@@ -985,7 +1173,7 @@ class _EconomyScreenState extends State<EconomyScreen>
                       ),
                     ),
                     SizedBox(
-                      width: isMobile ? double.infinity : 130,
+                      width: isMobile ? double.infinity : 140,
                       child: TextField(
                         controller: pc.bonusWands,
                         keyboardType: TextInputType.number,
@@ -994,6 +1182,7 @@ class _EconomyScreenState extends State<EconomyScreen>
                         decoration: const InputDecoration(
                           labelText: 'Bonus Wands',
                           hintText: '0',
+                          suffixText: '🪄',
                           prefixIcon: Icon(Icons.auto_fix_high_rounded,
                               size: 14, color: Colors.purple),
                           border: OutlineInputBorder(),
@@ -1003,36 +1192,57 @@ class _EconomyScreenState extends State<EconomyScreen>
                     ),
                   ],
                 ),
-                const SizedBox(height: 12),
+                const SizedBox(height: 14),
                 // Live Mini-Card Preview
                 Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+                  padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
                   decoration: BoxDecoration(
-                    color: theme.colorScheme.surfaceContainerHighest.withValues(alpha: 0.35),
-                    borderRadius: BorderRadius.circular(10),
+                    color: pc.isFeatured
+                        ? Colors.amber.withValues(alpha: 0.08)
+                        : theme.colorScheme.surfaceContainerHighest.withValues(alpha: 0.35),
+                    borderRadius: BorderRadius.circular(12),
+                    border: Border.all(
+                      color: pc.isFeatured
+                          ? Colors.amber.withValues(alpha: 0.3)
+                          : theme.colorScheme.outlineVariant.withValues(alpha: 0.4),
+                    ),
                   ),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
+                  child: Wrap(
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    spacing: 6,
+                    runSpacing: 4,
                     children: [
-                      const Icon(Icons.preview_rounded, size: 14, color: Colors.grey),
-                      const SizedBox(width: 8),
+                      const Icon(Icons.preview_rounded, size: 16, color: Colors.cyan),
                       Text(
-                        'Store Preview: ',
+                        'Live Shop Card Preview: ',
                         style: TextStyle(
                           fontSize: 11,
+                          fontWeight: FontWeight.bold,
                           color: theme.colorScheme.onSurfaceVariant,
                         ),
                       ),
-                      const Icon(Icons.diamond_rounded, size: 14, color: Colors.cyan),
-                      const SizedBox(width: 4),
-                      Text(
-                        '${pc.amount.text.trim().isNotEmpty ? pc.amount.text.trim() : "500"} Diamonds',
-                        style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 12),
+                      // Pack chip simulation
+                      Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                        decoration: BoxDecoration(
+                          color: Colors.cyan.withValues(alpha: 0.2),
+                          borderRadius: BorderRadius.circular(6),
+                        ),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            const Icon(Icons.diamond_rounded, size: 13, color: Colors.cyan),
+                            const SizedBox(width: 4),
+                            Text(
+                              '${pc.amount.text.trim().isNotEmpty ? pc.amount.text.trim() : "500"} 💎',
+                              style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 11),
+                            ),
+                          ],
+                        ),
                       ),
                       if (pc.badge.text.trim().isNotEmpty) ...[
-                        const SizedBox(width: 8),
                         Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
+                          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
                           decoration: BoxDecoration(
                             color: Colors.amber,
                             borderRadius: BorderRadius.circular(4),
@@ -1048,7 +1258,6 @@ class _EconomyScreenState extends State<EconomyScreen>
                         ),
                       ],
                       if (pc.bonusText.text.trim().isNotEmpty) ...[
-                        const SizedBox(width: 8),
                         Text(
                           pc.bonusText.text.trim(),
                           style: const TextStyle(
@@ -1056,6 +1265,18 @@ class _EconomyScreenState extends State<EconomyScreen>
                             fontWeight: FontWeight.w600,
                             color: Colors.green,
                           ),
+                        ),
+                      ],
+                      if ((int.tryParse(pc.bonusBombs.text.trim()) ?? 0) > 0) ...[
+                        Text(
+                          '+${pc.bonusBombs.text.trim()} 💣',
+                          style: const TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: Colors.deepOrange),
+                        ),
+                      ],
+                      if ((int.tryParse(pc.bonusWands.text.trim()) ?? 0) > 0) ...[
+                        Text(
+                          '+${pc.bonusWands.text.trim()} 🪄',
+                          style: const TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: Colors.purple),
                         ),
                       ],
                     ],
@@ -1114,16 +1335,17 @@ class _EconomyScreenState extends State<EconomyScreen>
                     spacing: 14,
                     runSpacing: 14,
                     children: [
-                      for (final (key, label, def) in group.value.items)
+                      for (final (key, label, def, hint) in group.value.items)
                         SizedBox(
-                          width: isMobile ? double.infinity : 260,
+                          width: isMobile ? double.infinity : 280,
                           child: TextField(
                             controller: _fields[key],
                             keyboardType: TextInputType.number,
                             inputFormatters: [FilteringTextInputFormatter.digitsOnly],
                             decoration: InputDecoration(
                               labelText: label,
-                              helperText: 'Default value: $def',
+                              helperText: '$hint (default: $def)',
+                              helperMaxLines: 2,
                               border: const OutlineInputBorder(),
                               isDense: true,
                             ),
@@ -1183,5 +1405,299 @@ class _DiamondPackControllers {
     bonusText.dispose();
     bonusBombs.dispose();
     bonusWands.dispose();
+  }
+}
+
+/// Modal bottom sheet simulating how the Diamond Shop looks inside the game player's device
+class _DiamondShopLivePreviewSheet extends StatelessWidget {
+  final bool isShopEnabled;
+  final List<DiamondPackConfig> packs;
+
+  const _DiamondShopLivePreviewSheet({
+    required this.isShopEnabled,
+    required this.packs,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final isMobile = MediaQuery.of(context).size.width < 768;
+
+    return Container(
+      constraints: BoxConstraints(
+        maxHeight: MediaQuery.of(context).size.height * 0.85,
+        maxWidth: 620,
+      ),
+      margin: EdgeInsets.all(isMobile ? 0 : 20),
+      decoration: BoxDecoration(
+        color: const Color(0xFF141824),
+        borderRadius: BorderRadius.vertical(
+          top: const Radius.circular(24),
+          bottom: Radius.circular(isMobile ? 0 : 24),
+        ),
+        boxShadow: const [
+          BoxShadow(
+            color: Colors.black54,
+            blurRadius: 24,
+            offset: Offset(0, 8),
+          ),
+        ],
+      ),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          // Drag handle
+          Container(
+            margin: const EdgeInsets.only(top: 12, bottom: 8),
+            width: 40,
+            height: 4,
+            decoration: BoxDecoration(
+              color: Colors.white24,
+              borderRadius: BorderRadius.circular(2),
+            ),
+          ),
+          // Modal Header
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
+            child: Row(
+              children: [
+                Container(
+                  padding: const EdgeInsets.all(8),
+                  decoration: BoxDecoration(
+                    color: Colors.cyan.withValues(alpha: 0.2),
+                    borderRadius: BorderRadius.circular(10),
+                  ),
+                  child: const Icon(Icons.storefront_rounded, color: Colors.cyan, size: 22),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const Text(
+                        'Player In-App Diamond Shop Preview',
+                        style: TextStyle(
+                          color: Colors.white,
+                          fontWeight: FontWeight.bold,
+                          fontSize: 16,
+                        ),
+                      ),
+                      Text(
+                        isShopEnabled ? 'Live simulation of player store catalog' : 'Shop is currently marked as DISABLED',
+                        style: TextStyle(
+                          color: isShopEnabled ? Colors.greenAccent : Colors.orangeAccent,
+                          fontSize: 12,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                IconButton(
+                  icon: const Icon(Icons.close_rounded, color: Colors.white70),
+                  onPressed: () => Navigator.pop(context),
+                ),
+              ],
+            ),
+          ),
+          const Divider(height: 1, color: Colors.white12),
+          // Player's Balance Bar
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
+            color: Colors.white.withValues(alpha: 0.04),
+            child: Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                const Row(
+                  children: [
+                    Icon(Icons.account_balance_wallet_rounded, color: Colors.white70, size: 16),
+                    SizedBox(width: 8),
+                    Text(
+                      'Your Balance:',
+                      style: TextStyle(color: Colors.white70, fontSize: 13),
+                    ),
+                  ],
+                ),
+                Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                  decoration: BoxDecoration(
+                    color: Colors.cyan.withValues(alpha: 0.2),
+                    borderRadius: BorderRadius.circular(20),
+                    border: Border.all(color: Colors.cyan.withValues(alpha: 0.4)),
+                  ),
+                  child: const Row(
+                    children: [
+                      Icon(Icons.diamond_rounded, color: Colors.cyan, size: 14),
+                      SizedBox(width: 4),
+                      Text(
+                        '1,450 💎',
+                        style: TextStyle(
+                          color: Colors.white,
+                          fontWeight: FontWeight.bold,
+                          fontSize: 12,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+          // Packs Grid / List
+          Flexible(
+            child: ListView.separated(
+              padding: const EdgeInsets.all(20),
+              itemCount: packs.length,
+              separatorBuilder: (context, index) => const SizedBox(height: 12),
+              itemBuilder: (ctx, i) {
+                final p = packs[i];
+                return Container(
+                  padding: const EdgeInsets.all(14),
+                  decoration: BoxDecoration(
+                    color: p.isFeatured
+                        ? const Color(0xFF262215)
+                        : const Color(0xFF1B2032),
+                    borderRadius: BorderRadius.circular(16),
+                    border: Border.all(
+                      color: p.isFeatured
+                          ? Colors.amber.withValues(alpha: 0.6)
+                          : Colors.white12,
+                      width: p.isFeatured ? 1.5 : 1,
+                    ),
+                    boxShadow: p.isFeatured
+                        ? [
+                            BoxShadow(
+                              color: Colors.amber.withValues(alpha: 0.15),
+                              blurRadius: 10,
+                              offset: const Offset(0, 2),
+                            )
+                          ]
+                        : null,
+                  ),
+                  child: Row(
+                    children: [
+                      // Diamond icon
+                      Container(
+                        padding: const EdgeInsets.all(12),
+                        decoration: BoxDecoration(
+                          color: p.isFeatured
+                              ? Colors.amber.withValues(alpha: 0.2)
+                              : Colors.cyan.withValues(alpha: 0.15),
+                          borderRadius: BorderRadius.circular(14),
+                        ),
+                        child: Icon(
+                          p.amount >= 10000
+                              ? Icons.workspace_premium_rounded
+                              : (p.amount >= 2000 ? Icons.diamond_rounded : Icons.diamond_outlined),
+                          color: p.isFeatured ? Colors.amber : Colors.cyan,
+                          size: 26,
+                        ),
+                      ),
+                      const SizedBox(width: 14),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Row(
+                              children: [
+                                Text(
+                                  p.title,
+                                  style: const TextStyle(
+                                    color: Colors.white,
+                                    fontWeight: FontWeight.bold,
+                                    fontSize: 14,
+                                  ),
+                                ),
+                                if (p.badge.isNotEmpty) ...[
+                                  const SizedBox(width: 8),
+                                  Container(
+                                    padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                                    decoration: BoxDecoration(
+                                      color: Colors.amber,
+                                      borderRadius: BorderRadius.circular(4),
+                                    ),
+                                    child: Text(
+                                      p.badge,
+                                      style: const TextStyle(
+                                        color: Colors.black87,
+                                        fontWeight: FontWeight.bold,
+                                        fontSize: 9,
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              ],
+                            ),
+                            const SizedBox(height: 4),
+                            Row(
+                              children: [
+                                Text(
+                                  '${p.amount} Diamonds',
+                                  style: const TextStyle(
+                                    color: Colors.cyanAccent,
+                                    fontWeight: FontWeight.w600,
+                                    fontSize: 13,
+                                  ),
+                                ),
+                                if (p.bonusText.isNotEmpty) ...[
+                                  const SizedBox(width: 8),
+                                  Text(
+                                    p.bonusText,
+                                    style: const TextStyle(
+                                      color: Colors.greenAccent,
+                                      fontSize: 11,
+                                      fontWeight: FontWeight.bold,
+                                    ),
+                                  ),
+                                ],
+                              ],
+                            ),
+                            if (p.bonusBombs > 0 || p.bonusWands > 0) ...[
+                              const SizedBox(height: 4),
+                              Row(
+                                children: [
+                                  if (p.bonusBombs > 0)
+                                    Text(
+                                      '+${p.bonusBombs} 💣  ',
+                                      style: const TextStyle(color: Colors.orangeAccent, fontSize: 11),
+                                    ),
+                                  if (p.bonusWands > 0)
+                                    Text(
+                                      '+${p.bonusWands} 🪄',
+                                      style: const TextStyle(color: Colors.purpleAccent, fontSize: 11),
+                                    ),
+                                ],
+                              ),
+                            ],
+                          ],
+                        ),
+                      ),
+                      // Mock Buy Button
+                      Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+                        decoration: BoxDecoration(
+                          gradient: LinearGradient(
+                            colors: p.isFeatured
+                                ? [Colors.amber.shade700, Colors.orange.shade700]
+                                : [Colors.cyan.shade700, Colors.blue.shade700],
+                          ),
+                          borderRadius: BorderRadius.circular(10),
+                        ),
+                        child: const Text(
+                          'Buy',
+                          style: TextStyle(
+                            color: Colors.white,
+                            fontWeight: FontWeight.bold,
+                            fontSize: 13,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                );
+              },
+            ),
+          ),
+        ],
+      ),
+    );
   }
 }

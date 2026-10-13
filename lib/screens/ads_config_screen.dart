@@ -8,6 +8,7 @@ import '../core/flavors.dart';
 import '../core/schema/ads_config.dart';
 import '../services/config_service.dart';
 import '../state/admin_state.dart';
+import '../widgets/flavor_icon.dart';
 
 /// Enhanced Ads Configuration screen featuring responsive two-column layout,
 /// live AdMob ID validation, test unit auto-fill, flavor cloning, and pacing presets.
@@ -135,7 +136,7 @@ class _AdsConfigScreenState extends State<AdsConfigScreen> {
               const SizedBox(height: 16),
               ...otherFlavors.map(
                 (f) => ListTile(
-                  leading: CircleAvatar(radius: 8, backgroundColor: f.brandColor),
+                  leading: FlavorIcon(flavor: f, size: 28, borderRadius: 7),
                   title: Text(f.displayName),
                   subtitle: Text(f.androidAppId, style: const TextStyle(fontSize: 11)),
                   shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
@@ -638,83 +639,216 @@ class _AdsConfigScreenState extends State<AdsConfigScreen> {
             _isDirty ? (isMobile ? 130 : 100) : 32,
           ),
           children: [
-            // Top Header & Action Row
-            if (isMobile)
-              Column(
+            // Top Executive Header Card
+            Container(
+              padding: EdgeInsets.all(isMobile ? 16 : 20),
+              decoration: BoxDecoration(
+                gradient: LinearGradient(
+                  colors: [
+                    flavor.brandColor.withValues(alpha: 0.12),
+                    Colors.deepPurple.withValues(alpha: 0.08),
+                    theme.colorScheme.surface,
+                  ],
+                  begin: Alignment.topLeft,
+                  end: Alignment.bottomRight,
+                ),
+                borderRadius: BorderRadius.circular(16),
+                border: Border.all(
+                  color: flavor.brandColor.withValues(alpha: 0.3),
+                  width: 1.2,
+                ),
+              ),
+              child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Row(
+                    crossAxisAlignment: CrossAxisAlignment.center,
                     children: [
-                      CircleAvatar(radius: 6, backgroundColor: flavor.brandColor),
-                      const SizedBox(width: 8),
+                      Container(
+                        padding: const EdgeInsets.all(10),
+                        decoration: BoxDecoration(
+                          color: Colors.deepPurple.withValues(alpha: 0.18),
+                          borderRadius: BorderRadius.circular(12),
+                          border: Border.all(color: Colors.deepPurple.withValues(alpha: 0.4)),
+                        ),
+                        child: const Icon(
+                          Icons.campaign_rounded,
+                          color: Colors.deepPurpleAccent,
+                          size: 26,
+                        ),
+                      ),
+                      const SizedBox(width: 14),
                       Expanded(
-                        child: Text(
-                          '${flavor.displayName} — Ads Control',
-                          style: theme.textTheme.titleLarge?.copyWith(
-                            fontWeight: FontWeight.bold,
-                          ),
-                          overflow: TextOverflow.ellipsis,
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Row(
+                              children: [
+                                Flexible(
+                                  child: Text(
+                                    '${flavor.displayName} — Ads Control',
+                                    style: theme.textTheme.headlineSmall?.copyWith(
+                                      fontWeight: FontWeight.bold,
+                                      fontSize: isMobile ? 18 : 22,
+                                    ),
+                                    overflow: TextOverflow.ellipsis,
+                                  ),
+                                ),
+                                const SizedBox(width: 8),
+                                Container(
+                                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                                  decoration: BoxDecoration(
+                                    color: flavor.brandColor.withValues(alpha: 0.15),
+                                    borderRadius: BorderRadius.circular(8),
+                                  ),
+                                  child: Text(
+                                    flavor.displayName,
+                                    style: TextStyle(
+                                      fontSize: 11,
+                                      fontWeight: FontWeight.w700,
+                                      color: flavor.brandColor,
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                            const SizedBox(height: 4),
+                            Text(
+                              'Manage AdMob placements, frequency pacing, and fallback rules for ${flavor.androidAppId}.',
+                              style: theme.textTheme.bodyMedium?.copyWith(
+                                color: theme.colorScheme.onSurfaceVariant,
+                                fontSize: isMobile ? 12 : 13,
+                              ),
+                            ),
+                          ],
                         ),
                       ),
                     ],
                   ),
-                  const SizedBox(height: 4),
-                  Text(
-                    'Placements, frequency capping, and fallback rules for ${flavor.androidAppId}.',
-                    style: theme.textTheme.bodySmall?.copyWith(
-                      color: theme.colorScheme.outline,
-                    ),
-                  ),
-                  const SizedBox(height: 4),
-                  Row(
-                    children: [
-                      Icon(Icons.folder_open_rounded,
-                          size: 13, color: theme.colorScheme.outline),
-                      const SizedBox(width: 4),
-                      Expanded(
-                        child: SelectableText(
-                          'pixel_art/${flavor.id}/config/ads',
-                          style: TextStyle(
-                            fontSize: 10.5,
-                            fontFamily: 'monospace',
-                            color: theme.colorScheme.primary,
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 12),
+                  const SizedBox(height: 14),
+                  // Metric Pills & Firestore Path
                   Wrap(
-                    spacing: 8,
+                    spacing: 10,
                     runSpacing: 8,
                     crossAxisAlignment: WrapCrossAlignment.center,
                     children: [
+                      Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                        decoration: BoxDecoration(
+                          color: (_showAds == null
+                                  ? Colors.cyan
+                                  : (_showAds! ? Colors.green : Colors.red))
+                              .withValues(alpha: 0.1),
+                          borderRadius: BorderRadius.circular(10),
+                          border: Border.all(
+                            color: (_showAds == null
+                                    ? Colors.cyan
+                                    : (_showAds! ? Colors.green : Colors.red))
+                                .withValues(alpha: 0.3),
+                          ),
+                        ),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Icon(
+                              _showAds == null
+                                  ? Icons.cloud_outlined
+                                  : (_showAds! ? Icons.check_circle_rounded : Icons.block_rounded),
+                              size: 14,
+                              color: _showAds == null
+                                  ? Colors.cyan
+                                  : (_showAds! ? Colors.green : Colors.red),
+                            ),
+                            const SizedBox(width: 6),
+                            Text(
+                              'Delivery: ',
+                              style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w500),
+                            ),
+                            Text(
+                              _showAds == null
+                                  ? 'REMOTE CONFIG'
+                                  : (_showAds! ? 'FORCED ON' : 'FORCED OFF'),
+                              style: TextStyle(
+                                fontSize: 11,
+                                fontWeight: FontWeight.bold,
+                                color: _showAds == null
+                                    ? Colors.cyan
+                                    : (_showAds! ? Colors.green : Colors.red),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                        decoration: BoxDecoration(
+                          color: Colors.deepPurple.withValues(alpha: 0.1),
+                          borderRadius: BorderRadius.circular(10),
+                          border: Border.all(color: Colors.deepPurple.withValues(alpha: 0.3)),
+                        ),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            const Icon(Icons.token_rounded, size: 14, color: Colors.deepPurpleAccent),
+                            const SizedBox(width: 6),
+                            const Text('Units Active: ', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w500)),
+                            Text(
+                              '${[_banner, _interstitial, _rewarded, _rewardedInterstitial, _native, _appOpen].where((c) => c.text.trim().isNotEmpty).length} / 6 Slots',
+                              style: const TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: Colors.deepPurpleAccent),
+                            ),
+                          ],
+                        ),
+                      ),
+                      Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(Icons.folder_open_rounded, size: 13, color: theme.colorScheme.outline),
+                          const SizedBox(width: 4),
+                          SelectableText(
+                            'pixel_art/${flavor.id}/config/ads',
+                            style: TextStyle(
+                              fontSize: 11,
+                              fontFamily: 'monospace',
+                              color: theme.colorScheme.primary,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 14),
+                  // Action buttons strip
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
+                    children: [
                       OutlinedButton.icon(
                         style: OutlinedButton.styleFrom(
                           visualDensity: VisualDensity.compact,
-                          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
                         ),
                         onPressed: _showKeysDialog,
                         icon: const Icon(Icons.key_rounded, size: 15),
-                        label: const Text('Keys', style: TextStyle(fontSize: 12)),
+                        label: const Text('View Keys', style: TextStyle(fontSize: 12)),
                       ),
                       OutlinedButton.icon(
                         style: OutlinedButton.styleFrom(
                           visualDensity: VisualDensity.compact,
-                          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
                         ),
                         onPressed: _cloneFromOtherFlavor,
                         icon: const Icon(Icons.copy_rounded, size: 15),
-                        label: const Text('Clone', style: TextStyle(fontSize: 12)),
+                        label: const Text('Clone From Flavor', style: TextStyle(fontSize: 12)),
                       ),
                       OutlinedButton.icon(
                         style: OutlinedButton.styleFrom(
                           visualDensity: VisualDensity.compact,
-                          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
                         ),
                         onPressed: _fillGoogleTestIds,
                         icon: const Icon(Icons.science_outlined, size: 15),
-                        label: const Text('Test IDs', style: TextStyle(fontSize: 12)),
+                        label: const Text('Fill Test IDs', style: TextStyle(fontSize: 12)),
                       ),
                       IconButton(
                         visualDensity: VisualDensity.compact,
@@ -725,89 +859,8 @@ class _AdsConfigScreenState extends State<AdsConfigScreen> {
                     ],
                   ),
                 ],
-              )
-            else
-              Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Row(
-                          children: [
-                            CircleAvatar(radius: 6, backgroundColor: flavor.brandColor),
-                            const SizedBox(width: 8),
-                            Text(
-                              '${flavor.displayName} — Ads Control',
-                              style: theme.textTheme.headlineSmall?.copyWith(
-                                fontWeight: FontWeight.bold,
-                              ),
-                            ),
-                          ],
-                        ),
-                        const SizedBox(height: 4),
-                        Text(
-                          'Manage AdMob placements, frequency capping, and fallback rules for ${flavor.androidAppId}.',
-                          style: theme.textTheme.bodyMedium?.copyWith(
-                            color: theme.colorScheme.outline,
-                          ),
-                        ),
-                        const SizedBox(height: 4),
-                        Row(
-                          children: [
-                            Icon(Icons.folder_open_rounded,
-                                size: 14, color: theme.colorScheme.outline),
-                            const SizedBox(width: 4),
-                            Text(
-                              'Firestore Doc: ',
-                              style: TextStyle(
-                                fontSize: 11,
-                                color: theme.colorScheme.outline,
-                              ),
-                            ),
-                            SelectableText(
-                              'pixel_art/${flavor.id}/config/ads',
-                              style: TextStyle(
-                                fontSize: 11,
-                                fontFamily: 'monospace',
-                                color: theme.colorScheme.primary,
-                                fontWeight: FontWeight.w600,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ],
-                    ),
-                  ),
-                  Wrap(
-                    spacing: 8,
-                    runSpacing: 8,
-                    children: [
-                      OutlinedButton.icon(
-                        onPressed: _showKeysDialog,
-                        icon: const Icon(Icons.key_rounded, size: 16),
-                        label: const Text('View Keys'),
-                      ),
-                      OutlinedButton.icon(
-                        onPressed: _cloneFromOtherFlavor,
-                        icon: const Icon(Icons.copy_rounded, size: 16),
-                        label: const Text('Clone from Flavor'),
-                      ),
-                      OutlinedButton.icon(
-                        onPressed: _fillGoogleTestIds,
-                        icon: const Icon(Icons.science_outlined, size: 16),
-                        label: const Text('Test IDs'),
-                      ),
-                      IconButton(
-                        tooltip: 'Reload',
-                        onPressed: _load,
-                        icon: const Icon(Icons.refresh_rounded),
-                      ),
-                    ],
-                  ),
-                ],
               ),
+            ),
             const SizedBox(height: 20),
 
             // Master Ads Switch Card

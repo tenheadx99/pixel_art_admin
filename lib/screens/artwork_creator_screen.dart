@@ -170,6 +170,7 @@ class _ArtworkCreatorScreenState extends State<ArtworkCreatorScreen> {
 
   final _diamondCost = TextEditingController(text: '100');
   int _previewTab = 0; // 0 = Pixel Art, 1 = Reference, 2 = Side-by-Side, 3 = Curtain Split
+  int _mobileTabIndex = 0; // 0 = Art & Palette, 1 = Settings, 2 = Publish
 
   bool _isPresetActive(ColorPreset preset) {
     return (_brightness - preset.brightness).abs() < 0.01 &&
@@ -200,6 +201,7 @@ class _ArtworkCreatorScreenState extends State<ArtworkCreatorScreen> {
       _undo.clear();
       _redo.clear();
       _convertError = null;
+      _mobileTabIndex = 0;
     });
     ArtPreviewPainter.clearCache();
   }
@@ -710,13 +712,16 @@ class _ArtworkCreatorScreenState extends State<ArtworkCreatorScreen> {
                 color: hasIssues ? Colors.amber.shade800 : Colors.green.shade700,
               ),
               const SizedBox(width: 6),
-              Text(
-                'Playability & Quality Audit',
-                style: Theme.of(context).textTheme.labelLarge?.copyWith(
-                      fontWeight: FontWeight.w700,
-                    ),
+              Expanded(
+                child: Text(
+                  'Playability & Quality Audit',
+                  style: Theme.of(context).textTheme.labelLarge?.copyWith(
+                        fontWeight: FontWeight.w700,
+                      ),
+                  overflow: TextOverflow.ellipsis,
+                ),
               ),
-              const Spacer(),
+              const SizedBox(width: 6),
               Container(
                 padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
                 decoration: BoxDecoration(
@@ -741,6 +746,7 @@ class _ArtworkCreatorScreenState extends State<ArtworkCreatorScreen> {
 
           // 1. Playtime & Difficulty recommendation
           Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Expanded(
                 child: Column(
@@ -751,11 +757,13 @@ class _ArtworkCreatorScreenState extends State<ArtworkCreatorScreen> {
                         Icon(Icons.schedule_rounded,
                             size: 14, color: scheme.onSurfaceVariant),
                         const SizedBox(width: 4),
-                        Text(
-                          'Est. Playtime: ${audit.minMinutes}–${audit.maxMinutes} mins',
-                          style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                                fontWeight: FontWeight.w600,
-                              ),
+                        Expanded(
+                          child: Text(
+                            'Est. Playtime: ${audit.minMinutes}–${audit.maxMinutes} mins',
+                            style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                                  fontWeight: FontWeight.w600,
+                                ),
+                          ),
                         ),
                       ],
                     ),
@@ -769,7 +777,8 @@ class _ArtworkCreatorScreenState extends State<ArtworkCreatorScreen> {
                   ],
                 ),
               ),
-              if (_difficulty != audit.suggestedDifficulty)
+              if (_difficulty != audit.suggestedDifficulty) ...[
+                const SizedBox(width: 6),
                 FilledButton.tonal(
                   style: FilledButton.styleFrom(
                     visualDensity: VisualDensity.compact,
@@ -788,6 +797,7 @@ class _ArtworkCreatorScreenState extends State<ArtworkCreatorScreen> {
                   },
                   child: Text('Set $suggestedDiffName'),
                 ),
+              ],
             ],
           ),
           const Divider(height: 16),
@@ -807,8 +817,8 @@ class _ArtworkCreatorScreenState extends State<ArtworkCreatorScreen> {
               Expanded(
                 child: Text(
                   orphanCount > 0
-                      ? '$orphanCount isolated orphan pixel(s) — stray single dots'
-                      : '0 orphan pixels — clean connected patches',
+                      ? '$orphanCount isolated orphan pixel(s)'
+                      : '0 orphan pixels — clean patches',
                   style: Theme.of(context).textTheme.bodySmall?.copyWith(
                         color: orphanCount > 0
                             ? Colors.orange.shade900
@@ -819,7 +829,8 @@ class _ArtworkCreatorScreenState extends State<ArtworkCreatorScreen> {
                       ),
                 ),
               ),
-              if (orphanCount > 0)
+              if (orphanCount > 0) ...[
+                const SizedBox(width: 6),
                 FilledButton.icon(
                   style: FilledButton.styleFrom(
                     visualDensity: VisualDensity.compact,
@@ -832,6 +843,7 @@ class _ArtworkCreatorScreenState extends State<ArtworkCreatorScreen> {
                   label: const Text('Despeckle'),
                   onPressed: _cleanOrphanPixels,
                 ),
+              ],
             ],
           ),
 
@@ -848,16 +860,18 @@ class _ArtworkCreatorScreenState extends State<ArtworkCreatorScreen> {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Row(
+                      Wrap(
+                        alignment: WrapAlignment.spaceBetween,
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        spacing: 8,
+                        runSpacing: 6,
                         children: [
-                          Expanded(
-                            child: Text(
-                              '${similarPairs.length} visually indistinguishable color pair(s):',
-                              style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                                    fontWeight: FontWeight.w600,
-                                    color: Colors.amber.shade900,
-                                  ),
-                            ),
+                          Text(
+                            '${similarPairs.length} visually indistinguishable color pair(s):',
+                            style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                                  fontWeight: FontWeight.w600,
+                                  color: Colors.amber.shade900,
+                                ),
                           ),
                           FilledButton.icon(
                             style: FilledButton.styleFrom(
@@ -2002,17 +2016,17 @@ class _ArtworkCreatorScreenState extends State<ArtworkCreatorScreen> {
                       ? const [
                           ButtonSegment(
                             value: 0,
-                            label: Text('Pixel Art'),
+                            label: Text('Pixel'),
                             icon: Icon(Icons.grid_on_rounded, size: 14),
                           ),
                           ButtonSegment(
                             value: 1,
-                            label: Text('Reference'),
+                            label: Text('Ref'),
                             icon: Icon(Icons.image_outlined, size: 14),
                           ),
                           ButtonSegment(
                             value: 3,
-                            label: Text('Curtain Split'),
+                            label: Text('Split'),
                             icon: Icon(Icons.splitscreen_rounded, size: 14),
                           ),
                         ]
@@ -2344,51 +2358,65 @@ class _ArtworkCreatorScreenState extends State<ArtworkCreatorScreen> {
       children: [
         const SizedBox(height: 16),
         // Palette Header & Actions Toolbar
-        Row(
+        Wrap(
+          alignment: WrapAlignment.spaceBetween,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          spacing: 8,
+          runSpacing: 6,
           children: [
-            Icon(Icons.palette_rounded, size: 16, color: scheme.primary),
-            const SizedBox(width: 8),
-            Text(
-              'Palette (${numbers.length} colors)',
-              style: Theme.of(context).textTheme.titleSmall?.copyWith(
-                    fontWeight: FontWeight.w700,
+            Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(Icons.palette_rounded, size: 16, color: scheme.primary),
+                const SizedBox(width: 8),
+                Text(
+                  'Palette (${numbers.length} colors)',
+                  style: Theme.of(context).textTheme.titleSmall?.copyWith(
+                        fontWeight: FontWeight.w700,
+                      ),
+                ),
+              ],
+            ),
+            Wrap(
+              crossAxisAlignment: WrapCrossAlignment.center,
+              spacing: 2,
+              runSpacing: 4,
+              children: [
+                Tooltip(
+                  message: 'Undo palette edit',
+                  child: IconButton(
+                    icon: const Icon(Icons.undo_rounded, size: 18),
+                    visualDensity: VisualDensity.compact,
+                    onPressed: _undo.isEmpty ? null : _undoPaletteEdit,
                   ),
-            ),
-            const Spacer(),
-            Tooltip(
-              message: 'Undo palette edit',
-              child: IconButton(
-                icon: const Icon(Icons.undo_rounded, size: 18),
-                visualDensity: VisualDensity.compact,
-                onPressed: _undo.isEmpty ? null : _undoPaletteEdit,
-              ),
-            ),
-            Tooltip(
-              message: 'Redo palette edit',
-              child: IconButton(
-                icon: const Icon(Icons.redo_rounded, size: 18),
-                visualDensity: VisualDensity.compact,
-                onPressed: _redo.isEmpty ? null : _redoPaletteEdit,
-              ),
-            ),
-            const SizedBox(width: 4),
-            OutlinedButton.icon(
-              style: OutlinedButton.styleFrom(
-                visualDensity: VisualDensity.compact,
-                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 0),
-              ),
-              icon: const Icon(Icons.auto_fix_high_rounded, size: 14),
-              label: const Text('Auto-merge'),
-              onPressed: _autoMergeDialog,
-            ),
-            const SizedBox(width: 4),
-            Tooltip(
-              message: 'Renumber palette densely 1–N',
-              child: IconButton(
-                icon: const Icon(Icons.low_priority_rounded, size: 18),
-                visualDensity: VisualDensity.compact,
-                onPressed: _compactPalette,
-              ),
+                ),
+                Tooltip(
+                  message: 'Redo palette edit',
+                  child: IconButton(
+                    icon: const Icon(Icons.redo_rounded, size: 18),
+                    visualDensity: VisualDensity.compact,
+                    onPressed: _redo.isEmpty ? null : _redoPaletteEdit,
+                  ),
+                ),
+                OutlinedButton.icon(
+                  style: OutlinedButton.styleFrom(
+                    visualDensity: VisualDensity.compact,
+                    padding:
+                        const EdgeInsets.symmetric(horizontal: 8, vertical: 0),
+                  ),
+                  icon: const Icon(Icons.auto_fix_high_rounded, size: 14),
+                  label: const Text('Auto-merge'),
+                  onPressed: _autoMergeDialog,
+                ),
+                Tooltip(
+                  message: 'Renumber palette densely 1–N',
+                  child: IconButton(
+                    icon: const Icon(Icons.low_priority_rounded, size: 18),
+                    visualDensity: VisualDensity.compact,
+                    onPressed: _compactPalette,
+                  ),
+                ),
+              ],
             ),
           ],
         ),
@@ -2630,6 +2658,246 @@ class _ArtworkCreatorScreenState extends State<ArtworkCreatorScreen> {
     );
   }
 
+  Widget _buildMobileEmptyState(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    return Card(
+      margin: EdgeInsets.zero,
+      child: Padding(
+        padding: const EdgeInsets.all(24),
+        child: Column(
+          children: [
+            Container(
+              width: 72,
+              height: 72,
+              decoration: BoxDecoration(
+                color: scheme.primaryContainer.withValues(alpha: 0.4),
+                shape: BoxShape.circle,
+              ),
+              child: Icon(
+                Icons.add_photo_alternate_rounded,
+                size: 36,
+                color: scheme.primary,
+              ),
+            ),
+            const SizedBox(height: 16),
+            Text(
+              'No images yet',
+              style: Theme.of(context).textTheme.titleMedium?.copyWith(
+                    fontWeight: FontWeight.w700,
+                  ),
+            ),
+            const SizedBox(height: 6),
+            Text(
+              'Pick one or more PNG/JPG files to see the live pixel-art conversion and adjust styling.',
+              textAlign: TextAlign.center,
+              style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                    color: scheme.onSurfaceVariant,
+                  ),
+            ),
+            const SizedBox(height: 20),
+            FilledButton.icon(
+              style: FilledButton.styleFrom(
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 24, vertical: 12),
+              ),
+              onPressed: _pickImages,
+              icon: const Icon(Icons.file_upload_rounded),
+              label: const Text('Choose images (PNG/JPG)'),
+            ),
+            const SizedBox(height: 24),
+            const Divider(),
+            const SizedBox(height: 12),
+            Row(
+              children: [
+                Icon(Icons.auto_awesome_rounded,
+                    size: 16, color: scheme.primary),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    'Creator Studio Features',
+                    style: Theme.of(context).textTheme.labelLarge?.copyWith(
+                          fontWeight: FontWeight.w700,
+                        ),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 10),
+            _featureBullet(context, Icons.auto_fix_high_rounded,
+                'Auto background removal & flood fill'),
+            _featureBullet(context, Icons.palette_outlined,
+                'Palette studio with color merge & renumbering'),
+            _featureBullet(context, Icons.health_and_safety_outlined,
+                'Playability audit & orphan pixel despeckling'),
+            _featureBullet(context, Icons.splitscreen_rounded,
+                'Multi-part split canvas for large artwork'),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _featureBullet(BuildContext context, IconData icon, String text) {
+    final scheme = Theme.of(context).colorScheme;
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 4),
+      child: Row(
+        children: [
+          Icon(icon, size: 14, color: scheme.onSurfaceVariant),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Text(
+              text,
+              style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                    color: scheme.onSurfaceVariant,
+                  ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildMobileTuningMiniPreview(BuildContext context) {
+    final preview = _preview;
+    final flavor = context.watch<AdminState>().flavor;
+    final scheme = Theme.of(context).colorScheme;
+    if (preview == null) return const SizedBox.shrink();
+
+    return Container(
+      margin: const EdgeInsets.only(bottom: 12),
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: scheme.surfaceContainerHighest.withValues(alpha: 0.5),
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: scheme.outlineVariant),
+      ),
+      child: Row(
+        children: [
+          ClipRRect(
+            borderRadius: BorderRadius.circular(8),
+            child: Container(
+              color: const Color(0xFFF0F0F0),
+              child: ArtPreview(
+                art: preview,
+                gemStyle: flavor.gemStyle,
+                size: 76,
+                highlightedColor: _selectedColor,
+              ),
+            ),
+          ),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    Text(
+                      'Live Result',
+                      style: Theme.of(context).textTheme.labelLarge?.copyWith(
+                            fontWeight: FontWeight.w700,
+                          ),
+                    ),
+                    const Spacer(),
+                    if (_converting)
+                      const SizedBox(
+                        width: 14,
+                        height: 14,
+                        child: CircularProgressIndicator(strokeWidth: 2),
+                      ),
+                  ],
+                ),
+                const SizedBox(height: 4),
+                Text(
+                  '${preview.gridWidth}×${preview.gridHeight} • ${preview.colorCount} colors • ${preview.fillableCells} cells',
+                  style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                        color: scheme.onSurfaceVariant,
+                      ),
+                ),
+                const SizedBox(height: 6),
+                OutlinedButton.icon(
+                  style: OutlinedButton.styleFrom(
+                    visualDensity: VisualDensity.compact,
+                    padding:
+                        const EdgeInsets.symmetric(horizontal: 10, vertical: 0),
+                  ),
+                  icon: const Icon(Icons.palette_outlined, size: 14),
+                  label: const Text('View Art & Palette'),
+                  onPressed: () => setState(() => _mobileTabIndex = 0),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildMobilePublishSummary(BuildContext context) {
+    final preview = _preview;
+    final flavor = context.watch<AdminState>().flavor;
+    final scheme = Theme.of(context).colorScheme;
+    if (preview == null) return const SizedBox.shrink();
+
+    return Container(
+      margin: const EdgeInsets.only(bottom: 12),
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: scheme.primaryContainer.withValues(alpha: 0.25),
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: scheme.primary.withValues(alpha: 0.3)),
+      ),
+      child: Row(
+        children: [
+          ClipRRect(
+            borderRadius: BorderRadius.circular(8),
+            child: Container(
+              color: const Color(0xFFF0F0F0),
+              child: ArtPreview(
+                art: preview,
+                gemStyle: flavor.gemStyle,
+                size: 64,
+              ),
+            ),
+          ),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  preview.name.isEmpty ? 'Untitled' : preview.name,
+                  style: Theme.of(context).textTheme.titleSmall?.copyWith(
+                        fontWeight: FontWeight.w700,
+                      ),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+                const SizedBox(height: 2),
+                Text(
+                  '${preview.gridWidth}×${preview.gridHeight} • ${preview.colorCount} colors',
+                  style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                        color: scheme.onSurfaceVariant,
+                      ),
+                ),
+                if (_queue.length > 1) ...[
+                  const SizedBox(height: 2),
+                  Text(
+                    'Queue item ${_selected + 1} of ${_queue.length}',
+                    style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                          color: scheme.primary,
+                          fontWeight: FontWeight.w600,
+                        ),
+                  ),
+                ],
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
 
   /// Sticky bottom action bar on mobile so publish is always reachable
   /// without scrolling back through the settings.
@@ -2707,21 +2975,80 @@ class _ArtworkCreatorScreenState extends State<ArtworkCreatorScreen> {
     );
 
     if (isMobile) {
+      if (_queue.isEmpty) {
+        return ListView(
+          padding: const EdgeInsets.fromLTRB(16, 16, 16, 24),
+          children: [
+            header,
+            const SizedBox(height: 16),
+            _buildMobileEmptyState(context),
+          ],
+        );
+      }
+
       return Column(
         children: [
+          Material(
+            elevation: 2,
+            color: Theme.of(context).colorScheme.surface,
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(16, 12, 16, 10),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  header,
+                  const SizedBox(height: 12),
+                  SizedBox(
+                    width: double.infinity,
+                    child: SegmentedButton<int>(
+                      style: ButtonStyle(
+                        visualDensity: VisualDensity.compact,
+                        padding: WidgetStateProperty.all(
+                          const EdgeInsets.symmetric(
+                              horizontal: 6, vertical: 0),
+                        ),
+                      ),
+                      segments: const [
+                        ButtonSegment(
+                          value: 0,
+                          icon: Icon(Icons.palette_outlined, size: 16),
+                          label: Text('Art'),
+                        ),
+                        ButtonSegment(
+                          value: 1,
+                          icon: Icon(Icons.tune_rounded, size: 16),
+                          label: Text('Settings'),
+                        ),
+                        ButtonSegment(
+                          value: 2,
+                          icon: Icon(Icons.cloud_upload_outlined, size: 16),
+                          label: Text('Publish'),
+                        ),
+                      ],
+                      selected: {_mobileTabIndex},
+                      onSelectionChanged: (s) =>
+                          setState(() => _mobileTabIndex = s.first),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
           Expanded(
             child: ListView(
-              padding: const EdgeInsets.fromLTRB(16, 16, 16, 24),
+              padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
               children: [
-                header,
-                const SizedBox(height: 16),
-                _imagesSection(context),
-                const SizedBox(height: 12),
-                _previewPanel(context, isMobile: true),
-                const SizedBox(height: 12),
-                _conversionSection(context),
-                const SizedBox(height: 12),
-                _publishSection(context, showButtons: false),
+                if (_mobileTabIndex == 0) ...[
+                  _imagesSection(context),
+                  const SizedBox(height: 12),
+                  _previewPanel(context, isMobile: true),
+                ] else if (_mobileTabIndex == 1) ...[
+                  _buildMobileTuningMiniPreview(context),
+                  _conversionSection(context),
+                ] else ...[
+                  _buildMobilePublishSummary(context),
+                  _publishSection(context, showButtons: false),
+                ],
               ],
             ),
           ),

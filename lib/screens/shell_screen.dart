@@ -4,6 +4,7 @@ import 'package:provider/provider.dart';
 import '../core/flavors.dart';
 import '../services/admin_auth_service.dart';
 import '../state/admin_state.dart';
+import '../widgets/flavor_icon.dart';
 import 'ads_config_screen.dart';
 import 'announcement_screen.dart';
 import 'app_config_screen.dart';
@@ -92,7 +93,7 @@ class _ShellScreenState extends State<ShellScreen> {
     final activeChild = KeyedSubtree(
       key: ValueKey('${flavor.id}-$_index'),
       child: switch (_index) {
-        0 => const DashboardScreen(),
+        0 => DashboardScreen(onNavigate: (i) => setState(() => _index = i)),
         1 => const ArtworkListScreen(),
         2 => const ArtworkCreatorScreen(),
         3 => const DailyScheduleScreen(),
@@ -120,14 +121,7 @@ class _ShellScreenState extends State<ShellScreen> {
               )
             : Row(
                 children: [
-                  Container(
-                    padding: const EdgeInsets.all(6),
-                    decoration: BoxDecoration(
-                      color: flavor.brandColor.withValues(alpha: 0.15),
-                      borderRadius: BorderRadius.circular(8),
-                    ),
-                    child: Icon(Icons.grid_on_rounded, size: 20, color: flavor.brandColor),
-                  ),
+                  FlavorIcon(flavor: flavor, size: 28, borderRadius: 8),
                   const SizedBox(width: 12),
                   // Breadcrumbs
                   Text(
@@ -245,17 +239,9 @@ class _ShellScreenState extends State<ShellScreen> {
       offset: const Offset(0, 8),
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
       child: isMobile
-          ? Container(
-              padding: const EdgeInsets.all(7),
-              decoration: BoxDecoration(
-                color: flavor.brandColor.withValues(alpha: 0.18),
-                shape: BoxShape.circle,
-                border: Border.all(
-                  color: flavor.brandColor.withValues(alpha: 0.6),
-                  width: 1.5,
-                ),
-              ),
-              child: CircleAvatar(radius: 6, backgroundColor: flavor.brandColor),
+          ? Tooltip(
+              message: 'Switch App (${flavor.displayName})',
+              child: FlavorIcon(flavor: flavor, size: 28, borderRadius: 8),
             )
           : Container(
               padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
@@ -270,7 +256,7 @@ class _ShellScreenState extends State<ShellScreen> {
               child: Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  CircleAvatar(radius: 6, backgroundColor: flavor.brandColor),
+                  FlavorIcon(flavor: flavor, size: 20, borderRadius: 5, showBorder: false),
                   const SizedBox(width: 8),
                   Text(
                     flavor.displayName,
@@ -290,7 +276,7 @@ class _ShellScreenState extends State<ShellScreen> {
             value: f.id,
             child: Row(
               children: [
-                CircleAvatar(radius: 7, backgroundColor: f.brandColor),
+                FlavorIcon(flavor: f, size: 26, borderRadius: 7),
                 const SizedBox(width: 12),
                 Expanded(
                   child: Column(
@@ -548,10 +534,7 @@ class _ShellScreenState extends State<ShellScreen> {
               children: [
                 Row(
                   children: [
-                    CircleAvatar(
-                      radius: 14,
-                      backgroundColor: flavor.brandColor,
-                    ),
+                    FlavorIcon(flavor: flavor, size: 36, borderRadius: 9),
                     const SizedBox(width: 12),
                     Expanded(
                       child: Text(

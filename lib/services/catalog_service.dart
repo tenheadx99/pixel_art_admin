@@ -22,7 +22,7 @@ class CatalogEntry {
     this.override,
   });
 
-  bool get hidden => isBundled ? (override?.hidden ?? false) : !remote!.visible;
+  bool get hidden => isBundled ? (override?.hidden ?? false) : !(remote?.visible ?? true);
 
   bool get isPremium =>
       isBundled ? (override?.isPremium ?? art.isPremium) : art.isPremium;
@@ -31,7 +31,7 @@ class CatalogEntry {
       isBundled ? (override?.category ?? art.category) : art.category;
 
   int get sortOrder =>
-      isBundled ? (override?.sortOrder ?? manifestIndex) : remote!.sortOrder;
+      isBundled ? (override?.sortOrder ?? manifestIndex) : (remote?.sortOrder ?? manifestIndex);
 }
 
 /// All catalog mutations go through here: every write is a batch that also
@@ -73,6 +73,15 @@ class CatalogService {
       _cache.remove(flavorId);
     } else {
       _cache.clear();
+    }
+  }
+
+  Future<int?> loadCatalogVersion(String flavorId) async {
+    try {
+      final flavorSnap = await _db.doc(FirestorePaths.flavorDoc(flavorId)).get();
+      return (flavorSnap.data()?[FlavorDocFields.catalogVersion] as num?)?.toInt();
+    } catch (_) {
+      return _cache[flavorId]?.version;
     }
   }
 

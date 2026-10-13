@@ -17,6 +17,9 @@ class Flavor {
     this.gemStyle = false,
     required this.brandColor,
   });
+
+  /// Path to the flavor-specific launcher icon asset
+  String get iconAssetPath => 'assets/icons/flavors/$id.png';
 }
 
 const List<Flavor> kFlavors = [
