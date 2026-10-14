@@ -156,22 +156,12 @@ void main() {
       expect(find.textContaining('Overview'), findsOneWidget);
       expect(find.text('Publish Live'), findsOneWidget);
 
-      // Quick Subsystem Navigation Hub
-      expect(find.text('Quick Management Hub'), findsOneWidget);
-      expect(find.text('Creator Studio'), findsOneWidget);
-      expect(find.textContaining('Artworks'), findsAtLeast(1));
-      expect(find.text('Diamond Shop'), findsOneWidget);
-      expect(find.textContaining('VIP & Subscriptions'), findsOneWidget);
+      // Verify Quick Management Hub is removed
+      expect(find.text('Quick Management Hub'), findsNothing);
 
-      // Tapping Quick Hub shortcut triggers onNavigate callback
-      await tester.tap(find.text('Diamond Shop'));
-      expect(navigatedIndex, equals(5));
-
-      await tester.tap(find.text('Creator Studio'));
-      expect(navigatedIndex, equals(2));
-
-      await tester.tap(find.textContaining('VIP & Subscriptions'));
-      expect(navigatedIndex, equals(6));
+      // Tapping telemetry card triggers onNavigate callback
+      await tester.tap(find.text('Total Artworks'));
+      expect(navigatedIndex, equals(1));
 
       // Telemetry Cards
       expect(find.text('Total Artworks'), findsOneWidget);

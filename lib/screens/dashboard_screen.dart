@@ -8,8 +8,7 @@ import '../services/config_service.dart';
 import '../state/admin_state.dart';
 import '../widgets/flavor_icon.dart';
 
-/// Per-flavor overview: catalog version, artwork counts and when each config
-/// doc was last touched. Features quick subsystem navigation and live telemetry.
+/// Per-flavor overview: catalog version, artwork counts, and live telemetry.
 class DashboardScreen extends StatefulWidget {
   final ValueChanged<int>? onNavigate;
   const DashboardScreen({super.key, this.onNavigate});
@@ -376,81 +375,6 @@ class _DashboardScreenState extends State<DashboardScreen> {
 
               const SizedBox(height: 16),
 
-              // Quick Subsystem Navigation Hub
-              if (widget.onNavigate != null) ...[
-                Text(
-                  'Quick Management Hub',
-                  style: theme.textTheme.titleSmall?.copyWith(
-                    fontWeight: FontWeight.bold,
-                    color: theme.colorScheme.outline,
-                  ),
-                ),
-                const SizedBox(height: 8),
-                SingleChildScrollView(
-                  scrollDirection: Axis.horizontal,
-                  child: Row(
-                    children: [
-                      _buildQuickActionPill(
-                        context,
-                        icon: Icons.photo_library_rounded,
-                        label: 'Artworks (${d.totalCount})',
-                        color: Colors.blue,
-                        onTap: () => widget.onNavigate!(1),
-                      ),
-                      const SizedBox(width: 8),
-                      _buildQuickActionPill(
-                        context,
-                        icon: Icons.auto_awesome_rounded,
-                        label: 'Creator Studio',
-                        color: Colors.purple,
-                        onTap: () => widget.onNavigate!(2),
-                      ),
-                      const SizedBox(width: 8),
-                      _buildQuickActionPill(
-                        context,
-                        icon: Icons.diamond_rounded,
-                        label: 'Diamond Shop',
-                        color: Colors.cyan,
-                        onTap: () => widget.onNavigate!(5),
-                      ),
-                      const SizedBox(width: 8),
-                      _buildQuickActionPill(
-                        context,
-                        icon: Icons.workspace_premium_rounded,
-                        label: 'VIP & Subscriptions',
-                        color: Colors.amber,
-                        onTap: () => widget.onNavigate!(6),
-                      ),
-                      const SizedBox(width: 8),
-                      _buildQuickActionPill(
-                        context,
-                        icon: Icons.ads_click_rounded,
-                        label: 'Ads Control',
-                        color: Colors.green,
-                        onTap: () => widget.onNavigate!(4),
-                      ),
-                      const SizedBox(width: 8),
-                      _buildQuickActionPill(
-                        context,
-                        icon: Icons.today_rounded,
-                        label: 'Daily Schedule',
-                        color: Colors.indigo,
-                        onTap: () => widget.onNavigate!(3),
-                      ),
-                      const SizedBox(width: 8),
-                      _buildQuickActionPill(
-                        context,
-                        icon: Icons.notifications_active_rounded,
-                        label: 'Push Alerts',
-                        color: Colors.deepOrange,
-                        onTap: () => widget.onNavigate!(8),
-                      ),
-                    ],
-                  ),
-                ),
-                const SizedBox(height: 18),
-              ],
-
               // Telemetry Stat Cards
               LayoutBuilder(
                 builder: (context, constraints) {
@@ -701,42 +625,6 @@ class _DashboardScreenState extends State<DashboardScreen> {
           ),
         );
       },
-    );
-  }
-
-  Widget _buildQuickActionPill(
-    BuildContext context, {
-    required IconData icon,
-    required String label,
-    required Color color,
-    required VoidCallback onTap,
-  }) {
-    return InkWell(
-      borderRadius: BorderRadius.circular(10),
-      onTap: onTap,
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
-        decoration: BoxDecoration(
-          color: color.withValues(alpha: 0.1),
-          borderRadius: BorderRadius.circular(10),
-          border: Border.all(color: color.withValues(alpha: 0.3)),
-        ),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(icon, size: 15, color: color),
-            const SizedBox(width: 6),
-            Text(
-              label,
-              style: TextStyle(
-                fontSize: 12,
-                fontWeight: FontWeight.w600,
-                color: color,
-              ),
-            ),
-          ],
-        ),
-      ),
     );
   }
 

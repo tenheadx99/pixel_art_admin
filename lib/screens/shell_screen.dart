@@ -525,32 +525,71 @@ class _ShellScreenState extends State<ShellScreen> {
         padding: EdgeInsets.zero,
         children: [
           DrawerHeader(
+            margin: EdgeInsets.zero,
+            padding: EdgeInsets.zero,
             decoration: BoxDecoration(
-              color: flavor.brandColor.withValues(alpha: 0.15),
+              color: theme.colorScheme.surface,
             ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              mainAxisAlignment: MainAxisAlignment.center,
+            child: Stack(
+              fit: StackFit.expand,
               children: [
-                Row(
-                  children: [
-                    FlavorIcon(flavor: flavor, size: 36, borderRadius: 9),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: Text(
-                        flavor.displayName,
-                        style: theme.textTheme.titleLarge?.copyWith(
-                          fontWeight: FontWeight.bold,
-                        ),
+                // Flavor icon as dull mode header background
+                Positioned.fill(
+                  child: Opacity(
+                    opacity: 0.16,
+                    child: Image.asset(
+                      flavor.iconAssetPath,
+                      fit: BoxFit.cover,
+                      errorBuilder: (context, error, stackTrace) =>
+                          const SizedBox.shrink(),
+                    ),
+                  ),
+                ),
+                // Soft gradient overlay for premium depth and text contrast
+                Positioned.fill(
+                  child: DecoratedBox(
+                    decoration: BoxDecoration(
+                      gradient: LinearGradient(
+                        colors: [
+                          theme.colorScheme.surface.withValues(alpha: 0.88),
+                          flavor.brandColor.withValues(alpha: 0.18),
+                        ],
+                        begin: Alignment.bottomLeft,
+                        end: Alignment.topRight,
                       ),
                     ),
-                  ],
+                  ),
                 ),
-                const SizedBox(height: 8),
-                Text(
-                  flavor.androidAppId,
-                  style: theme.textTheme.bodySmall?.copyWith(
-                    color: theme.colorScheme.outline,
+                // Header content
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 16),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      Row(
+                        children: [
+                          FlavorIcon(flavor: flavor, size: 38, borderRadius: 10),
+                          const SizedBox(width: 12),
+                          Expanded(
+                            child: Text(
+                              flavor.displayName,
+                              style: theme.textTheme.titleLarge?.copyWith(
+                                fontWeight: FontWeight.bold,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 8),
+                      Text(
+                        flavor.androidAppId,
+                        style: theme.textTheme.bodySmall?.copyWith(
+                          color: theme.colorScheme.outline,
+                          fontWeight: FontWeight.w500,
+                        ),
+                      ),
+                    ],
                   ),
                 ),
               ],
