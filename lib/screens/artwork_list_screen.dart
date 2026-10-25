@@ -11,10 +11,12 @@ import '../core/schema/artwork_override.dart';
 import '../core/schema/firestore_paths.dart';
 import '../core/schema/remote_artwork.dart';
 import '../services/catalog_service.dart';
+import '../core/flavors.dart';
 import '../state/admin_state.dart';
 import 'artwork_editor_screen.dart';
 import '../widgets/art_preview.dart';
 import '../widgets/artwork_preview_dialog.dart';
+import '../widgets/copy_artwork_dialog.dart';
 
 
 /// Merged bundled + remote artwork list for the selected flavor. Bundled art
@@ -204,6 +206,49 @@ class _ArtworkListScreenState extends State<ArtworkListScreen> {
           ],
         ));
     setState(() => _selectedArtIds.clear());
+  }
+
+  Future<void> _copyArtwork(CatalogEntry entry) async {
+    final result = await CopyArtworkDialog.show(
+      context,
+      currentFlavorId: _flavorId,
+      entries: [entry],
+    );
+    if (result != null && result.isNotEmpty && mounted) {
+      final appNames =
+          result.keys.map((id) => flavorById(id).displayName).join(', ');
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('Copied "${entry.art.name}" to $appNames'),
+          backgroundColor: Colors.green.shade700,
+        ),
+      );
+    }
+  }
+
+  Future<void> _bulkCopyToOtherApps() async {
+    final selectedEntries =
+        _entries?.where((e) => _selectedArtIds.contains(e.art.id)).toList() ??
+            [];
+    if (selectedEntries.isEmpty) return;
+
+    final result = await CopyArtworkDialog.show(
+      context,
+      currentFlavorId: _flavorId,
+      entries: selectedEntries,
+    );
+    if (result != null && result.isNotEmpty && mounted) {
+      final appNames =
+          result.keys.map((id) => flavorById(id).displayName).join(', ');
+      setState(() => _selectedArtIds.clear());
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+              'Successfully copied ${selectedEntries.length} artwork(s) to $appNames'),
+          backgroundColor: Colors.green.shade700,
+        ),
+      );
+    }
   }
 
   Future<void> _run(Future<void> Function() action) async {
@@ -1440,6 +1485,20 @@ class _ArtworkListScreenState extends State<ArtworkListScreen> {
                             : () => _bulkSetPremium(true),
                       ),
                       const SizedBox(width: 6),
+                      OutlinedButton.icon(
+                        style: OutlinedButton.styleFrom(
+                          visualDensity: VisualDensity.compact,
+                          padding: const EdgeInsets.symmetric(horizontal: 10),
+                        ),
+                        icon: const Icon(Icons.copy_all_rounded,
+                            size: 14, color: Colors.teal),
+                        label: const Text('Copy to App',
+                            style: TextStyle(fontSize: 11)),
+                        onPressed: _selectedArtIds.isEmpty || _busy
+                            ? null
+                            : _bulkCopyToOtherApps,
+                      ),
+                      const SizedBox(width: 6),
                       FilledButton.icon(
                         style: FilledButton.styleFrom(
                           backgroundColor: theme.colorScheme.error,
@@ -1517,6 +1576,14 @@ class _ArtworkListScreenState extends State<ArtworkListScreen> {
                       onPressed: _selectedArtIds.isEmpty || _busy
                           ? null
                           : () => _bulkSetPremium(true),
+                    ),
+                    OutlinedButton.icon(
+                      icon: const Icon(Icons.copy_all_rounded,
+                          size: 16, color: Colors.teal),
+                      label: const Text('Copy to Other App'),
+                      onPressed: _selectedArtIds.isEmpty || _busy
+                          ? null
+                          : _bulkCopyToOtherApps,
                     ),
                     FilledButton.icon(
                       style: FilledButton.styleFrom(
@@ -2133,6 +2200,17 @@ class _ArtworkListScreenState extends State<ArtworkListScreen> {
                                 ),
                               ),
                             PopupMenuItem(
+                              onTap: () => _copyArtwork(entry),
+                              child: const Row(
+                                children: [
+                                  Icon(Icons.copy_all_rounded,
+                                      size: 16, color: Colors.teal),
+                                  SizedBox(width: 8),
+                                  Text('Copy to Other App...'),
+                                ],
+                              ),
+                            ),
+                            PopupMenuItem(
                               onTap: () => _deleteArtwork(entry),
                               child: const Row(
                                 children: [
@@ -2599,6 +2677,17 @@ class _ArtworkListScreenState extends State<ArtworkListScreen> {
                             ],
                           ),
                         ),
+                      PopupMenuItem(
+                        onTap: () => _copyArtwork(entry),
+                        child: const Row(
+                          children: [
+                            Icon(Icons.copy_all_rounded,
+                                size: 18, color: Colors.teal),
+                            SizedBox(width: 8),
+                            Text('Copy to Other App...'),
+                          ],
+                        ),
+                      ),
                       PopupMenuItem(
                         onTap: () => _deleteArtwork(entry),
                         child: const Row(

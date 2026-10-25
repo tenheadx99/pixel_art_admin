@@ -15,10 +15,12 @@ import '../core/schema/remote_artwork.dart';
 import '../services/catalog_service.dart';
 import '../services/converter_service.dart';
 import '../state/admin_state.dart';
+import '../core/flavors.dart';
 import '../widgets/art_preview.dart';
 import '../widgets/artwork_preview_dialog.dart';
 import '../widgets/color_picker_dialog.dart';
 import '../widgets/curtain_compare_slider.dart';
+import '../widgets/flavor_icon.dart';
 import '../widgets/image_crop_dialog.dart';
 
 
@@ -163,6 +165,9 @@ class _ArtworkCreatorScreenState extends State<ArtworkCreatorScreen> {
   bool _isSeasonal = false;
   DateTime? _availableFrom;
   DateTime? _availableUntil;
+
+  // Additional target flavors to copy artwork to on publish
+  final Set<String> _additionalTargetFlavors = {};
 
   // Phase 3: Grid, Numbers & Player View Overlay Toggles
   bool _showGridLines = false;
@@ -1000,17 +1005,70 @@ class _ArtworkCreatorScreenState extends State<ArtworkCreatorScreen> {
         ));
       }
       await catalog.publishArtworks(flavorId, toPublish);
+
+      // Also copy to additional target flavors if selected
+      if (_additionalTargetFlavors.isNotEmpty) {
+        for (final targetFlavor in _additionalTargetFlavors) {
+          final copyPublish = <RemoteArtwork>[];
+          final timestamp = DateTime.now().millisecondsSinceEpoch;
+          for (var i = 0; i < toPublish.length; i++) {
+            final orig = toPublish[i];
+            final copyId =
+                '${FirestorePaths.remoteArtIdPrefix}${_slug(orig.art.name)}_'
+                '${timestamp + i + 1000}';
+            final artCopy = PixelArt(
+              id: copyId,
+              name: orig.art.name,
+              gridWidth: orig.art.gridWidth,
+              gridHeight: orig.art.gridHeight,
+              grid: orig.art.grid.map((r) => List<int>.from(r)).toList(),
+              colorMap: Map<int, Color>.from(orig.art.colorMap),
+              thumbnailPath: orig.art.thumbnailPath,
+              category: orig.art.category,
+              difficulty: orig.art.difficulty,
+              isPremium: orig.art.isPremium,
+              tag: orig.art.tag,
+              diamondCost: orig.art.diamondCost,
+              availableFrom: orig.art.availableFrom,
+              availableUntil: orig.art.availableUntil,
+              partsX: orig.art.partsX,
+              partsY: orig.art.partsY,
+            );
+            copyPublish.add(RemoteArtwork(
+              art: artCopy,
+              visible: !_publishAsDraft,
+              minAppVersion: RemoteArtwork.requiredMinAppVersion(
+                artCopy,
+                flavorId: targetFlavor,
+              ),
+            ));
+          }
+          await catalog.publishArtworks(targetFlavor, copyPublish);
+        }
+      }
+
       if (mounted) {
+        final currentName = flavorById(flavorId).displayName;
+        final extraNames = _additionalTargetFlavors
+            .map((id) => flavorById(id).displayName)
+            .join(', ');
+        final msg = _additionalTargetFlavors.isEmpty
+            ? (_publishAsDraft
+                ? 'Saved ${toPublish.length} draft(s) to $currentName'
+                : 'Published ${toPublish.length} artwork(s) to $currentName')
+            : (_publishAsDraft
+                ? 'Saved ${toPublish.length} draft(s) to $currentName and $extraNames'
+                : 'Published ${toPublish.length} artwork(s) to $currentName and $extraNames');
+
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
-            content: Text(_publishAsDraft
-                ? 'Saved ${toPublish.length} draft(s) — publish from the '
-                    'Artworks tab'
-                : 'Published ${toPublish.length} artwork(s)'),
+            content: Text(msg),
+            backgroundColor: Colors.green.shade700,
           ),
         );
         setState(() {
           _queue.clear();
+          _additionalTargetFlavors.clear();
           _preview = null;
           _selected = 0;
           _nameEditor.clear();
@@ -1894,6 +1952,40 @@ class _ArtworkCreatorScreenState extends State<ArtworkCreatorScreen> {
           value: _publishAsDraft,
           onChanged: (v) => setState(() => _publishAsDraft = v),
         ),
+        const SizedBox(height: 8),
+        Text(
+          'Also Publish to Other Apps:',
+          style: Theme.of(context).textTheme.labelMedium?.copyWith(
+                fontWeight: FontWeight.w600,
+              ),
+        ),
+        const SizedBox(height: 6),
+        Wrap(
+          spacing: 6,
+          runSpacing: 6,
+          children: [
+            for (final f in kFlavors.where((f) => f.id != flavor.id))
+              FilterChip(
+                avatar: FlavorIcon(flavor: f, size: 16),
+                label:
+                    Text(f.displayName, style: const TextStyle(fontSize: 12)),
+                selected: _additionalTargetFlavors.contains(f.id),
+                selectedColor: f.brandColor.withValues(alpha: 0.18),
+                checkmarkColor: f.brandColor,
+                onSelected: _publishing
+                    ? null
+                    : (selected) {
+                        setState(() {
+                          if (selected) {
+                            _additionalTargetFlavors.add(f.id);
+                          } else {
+                            _additionalTargetFlavors.remove(f.id);
+                          }
+                        });
+                      },
+              ),
+          ],
+        ),
         if (showButtons) ...[
           const SizedBox(height: 8),
           Wrap(
@@ -1914,8 +2006,8 @@ class _ArtworkCreatorScreenState extends State<ArtworkCreatorScreen> {
                 label: Text(_publishing
                     ? 'Publishing…'
                     : _queue.length > 1
-                        ? 'Publish ${_queue.length} to ${flavor.displayName}'
-                        : 'Publish to ${flavor.displayName}'),
+                        ? 'Publish ${_queue.length} to ${flavor.displayName}${_additionalTargetFlavors.isNotEmpty ? ' + ${_additionalTargetFlavors.length} apps' : ''}'
+                        : 'Publish to ${flavor.displayName}${_additionalTargetFlavors.isNotEmpty ? ' + ${_additionalTargetFlavors.length} apps' : ''}'),
               ),
               OutlinedButton.icon(
                 onPressed: _preview == null ? null : _exportJsonDialog,
@@ -2959,8 +3051,8 @@ class _ArtworkCreatorScreenState extends State<ArtworkCreatorScreen> {
                         ? 'Publishing…'
                         : _queue.length > 1
                             ? 'Publish ${_queue.length} to '
-                                '${flavor.displayName}'
-                            : 'Publish to ${flavor.displayName}',
+                                '${flavor.displayName}${_additionalTargetFlavors.isNotEmpty ? ' + ${_additionalTargetFlavors.length} apps' : ''}'
+                            : 'Publish to ${flavor.displayName}${_additionalTargetFlavors.isNotEmpty ? ' + ${_additionalTargetFlavors.length} apps' : ''}',
                     overflow: TextOverflow.ellipsis,
                   ),
                 ),

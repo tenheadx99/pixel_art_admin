@@ -13,7 +13,9 @@ import '../core/schema/firestore_paths.dart';
 import '../core/schema/remote_artwork.dart';
 import '../services/catalog_service.dart';
 import '../services/converter_service.dart';
+import '../core/flavors.dart';
 import '../widgets/color_picker_dialog.dart';
+import '../widgets/copy_artwork_dialog.dart';
 
 /// Full-screen palette editor for an existing catalog artwork: replace a
 /// color (color picker), merge two colors, remove a color (cells become
@@ -537,6 +539,24 @@ class _ArtworkEditorScreenState extends State<ArtworkEditorScreen> {
     }
   }
 
+  Future<void> _copyToOtherApp() async {
+    final result = await CopyArtworkDialog.show(
+      context,
+      currentFlavorId: widget.flavorId,
+      entries: [widget.entry],
+    );
+    if (result != null && result.isNotEmpty && mounted) {
+      final appNames =
+          result.keys.map((id) => flavorById(id).displayName).join(', ');
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('Copied "${widget.entry.art.name}" to $appNames'),
+          backgroundColor: Colors.green.shade700,
+        ),
+      );
+    }
+  }
+
   Future<void> _confirmDiscard() async {
     final discard = await showDialog<bool>(
       context: context,
@@ -1048,6 +1068,11 @@ class _ArtworkEditorScreenState extends State<ArtworkEditorScreen> {
               tooltip: 'How editing works',
               icon: const Icon(Icons.help_outline_rounded),
               onPressed: _showHelp,
+            ),
+            IconButton(
+              tooltip: 'Copy to another app',
+              icon: const Icon(Icons.copy_all_rounded),
+              onPressed: _copyToOtherApp,
             ),
             IconButton(
               tooltip: 'Undo',

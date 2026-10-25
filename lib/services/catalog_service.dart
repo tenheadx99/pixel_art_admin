@@ -1,3 +1,4 @@
+import 'dart:ui' show Color;
 import 'package:cloud_firestore/cloud_firestore.dart';
 
 import '../core/models/pixel_art.dart';
@@ -428,6 +429,75 @@ class CatalogService {
     final batch = _db.batch();
     _bumpVersion(batch, flavorId);
     return batch.commit();
+  }
+
+  /// Copy one or more artworks to target flavors as remote artworks.
+  /// For each target flavor, builds [RemoteArtwork]s with unique remote IDs,
+  /// preserving all pixel grid data, colors, difficulty, etc.
+  /// Commits using chunked batches and increments the catalogVersion on every
+  /// target flavor so connected apps receive the new artwork.
+  Future<Map<String, int>> copyArtworksToFlavors({
+    required List<CatalogEntry> entries,
+    required List<String> targetFlavorIds,
+    String? categoryOverride,
+    bool keepOriginalCategory = true,
+  }) async {
+    final results = <String, int>{};
+    if (entries.isEmpty || targetFlavorIds.isEmpty) return results;
+
+    for (final targetFlavor in targetFlavorIds) {
+      final toPublish = <RemoteArtwork>[];
+      final timestamp = DateTime.now().millisecondsSinceEpoch;
+
+      for (var i = 0; i < entries.length; i++) {
+        final entry = entries[i];
+        final cleanId = entry.art.id
+            .replaceFirst(FirestorePaths.remoteArtIdPrefix, '')
+            .replaceAll(RegExp(r'[^a-zA-Z0-9_]'), '_');
+        final newId =
+            '${FirestorePaths.remoteArtIdPrefix}${cleanId}_${timestamp + i}';
+
+        final category = (!keepOriginalCategory &&
+                categoryOverride != null &&
+                categoryOverride.trim().isNotEmpty)
+            ? categoryOverride.trim()
+            : entry.category;
+
+        final artCopy = PixelArt(
+          id: newId,
+          name: entry.art.name,
+          gridWidth: entry.art.gridWidth,
+          gridHeight: entry.art.gridHeight,
+          grid: entry.art.grid.map((row) => List<int>.from(row)).toList(),
+          colorMap: Map<int, Color>.from(entry.art.colorMap),
+          thumbnailPath: entry.art.thumbnailPath,
+          category: category,
+          difficulty: entry.art.difficulty,
+          isPremium: entry.isPremium,
+          tag: entry.tag,
+          diamondCost: entry.art.diamondCost,
+          availableFrom: entry.art.availableFrom,
+          availableUntil: entry.art.availableUntil,
+          partsX: entry.art.partsX,
+          partsY: entry.art.partsY,
+        );
+
+        toPublish.add(RemoteArtwork(
+          art: artCopy,
+          visible: !entry.hidden,
+          sortOrder: 0,
+          minAppVersion: RemoteArtwork.requiredMinAppVersion(
+            artCopy,
+            flavorId: targetFlavor,
+          ),
+        ));
+      }
+
+      await publishArtworks(targetFlavor, toPublish);
+      _cache.remove(targetFlavor);
+      results[targetFlavor] = toPublish.length;
+    }
+    return results;
   }
 }
 
