@@ -14,6 +14,7 @@ import 'daily_schedule_screen.dart';
 import 'dashboard_screen.dart';
 import 'economy_screen.dart';
 import 'notifications_screen.dart';
+import 'promoted_apps_screen.dart';
 import 'vip_subscription_screen.dart';
 
 class _NavSection {
@@ -62,12 +63,13 @@ class _ShellScreenState extends State<ShellScreen> {
       items: [
         (index: 7, icon: Icons.campaign_rounded, label: 'Announcements', badge: ''),
         (index: 8, icon: Icons.notifications_active_rounded, label: 'Push Alerts', badge: ''),
+        (index: 9, icon: Icons.grid_view_rounded, label: 'More Apps Promo', badge: ''),
       ],
     ),
     _NavSection(
       header: 'SYSTEM',
       items: [
-        (index: 9, icon: Icons.tune_rounded, label: 'App Config', badge: ''),
+        (index: 10, icon: Icons.tune_rounded, label: 'App Config', badge: ''),
       ],
     ),
   ];
@@ -102,6 +104,7 @@ class _ShellScreenState extends State<ShellScreen> {
         6 => const VipSubscriptionScreen(),
         7 => const AnnouncementScreen(),
         8 => const NotificationsScreen(),
+        9 => const PromotedAppsScreen(),
         _ => const AppConfigScreen(),
       },
     );

@@ -33,30 +33,44 @@ class ArtPreviewPainter extends CustomPainter {
   static const int _gemHighlightCoreAlpha = 160;
   static const int _gemHighlightHaloAlpha = 90;
 
-  // Static picture cache across painter instances: prevents re-walking grid
-  // cells and re-creating Float32List batches on every scroll/rebuild frame.
-  static final Map<String, Picture> _globalPictureCache = {};
+  // Static raster image cache across painter instances: caches the rendered
+  // bitmap so scrolling is a 1-op GPU texture blit instead of replaying thousands
+  // of Skia point/circle draw commands every single frame.
+  static final Map<String, Image> _globalImageCache = {};
   static const int _maxCacheEntries = 600;
 
   static void clearCache() {
-    for (final picture in _globalPictureCache.values) {
-      picture.dispose();
+    for (final image in _globalImageCache.values) {
+      image.dispose();
     }
-    _globalPictureCache.clear();
+    _globalImageCache.clear();
   }
 
-  /// Evicts all cached pictures for a specific artwork ID (e.g. after edit).
+  /// Evicts all cached pictures/images for a specific artwork ID (e.g. after edit).
   static void invalidate(String id) {
     final toRemove = <String>[];
-    for (final entry in _globalPictureCache.entries) {
+    for (final entry in _globalImageCache.entries) {
       if (entry.key.startsWith('${id}_')) {
         entry.value.dispose();
         toRemove.add(entry.key);
       }
     }
     for (final k in toRemove) {
-      _globalPictureCache.remove(k);
+      _globalImageCache.remove(k);
     }
+  }
+
+  /// Retrieves an image from the raster cache by [key].
+  static Image? getCachedImage(String key) => _globalImageCache[key];
+
+  /// Stores a raster [image] under [key], evicting oldest if capacity reached.
+  static void putCachedImage(String key, Image image) {
+    if (_globalImageCache.length >= _maxCacheEntries) {
+      final oldestKey = _globalImageCache.keys.first;
+      final evicted = _globalImageCache.remove(oldestKey);
+      evicted?.dispose();
+    }
+    _globalImageCache[key] = image;
   }
 
   @override
@@ -68,21 +82,51 @@ class ArtPreviewPainter extends CustomPainter {
       paintContent(canvas, size);
       return;
     }
-    final key =
-        '${art.id}_${size.width.toInt()}x${size.height.toInt()}_${dimmed}_$gemStyle';
-    var picture = _globalPictureCache[key];
-    if (picture == null) {
-      final recorder = PictureRecorder();
-      paintContent(Canvas(recorder), size);
-      picture = recorder.endRecording();
-      if (_globalPictureCache.length >= _maxCacheEntries) {
-        final oldestKey = _globalPictureCache.keys.first;
-        final evicted = _globalPictureCache.remove(oldestKey);
+    final w = size.width.round();
+    final h = size.height.round();
+    if (w <= 0 || h <= 0) return;
+
+    final key = '${art.id}_${w}x${h}_${dimmed}_$gemStyle';
+    final cached = _globalImageCache[key];
+    if (cached != null) {
+      canvas.drawImageRect(
+        cached,
+        Rect.fromLTWH(0, 0, cached.width.toDouble(), cached.height.toDouble()),
+        Offset.zero & size,
+        Paint()..filterQuality = FilterQuality.low,
+      );
+      return;
+    }
+
+    final recorder = PictureRecorder();
+    paintContent(Canvas(recorder), size);
+    final picture = recorder.endRecording();
+
+    Image? image;
+    try {
+      image = picture.toImageSync(w, h);
+    } catch (_) {
+      // Fallback if toImageSync fails or is unsupported
+    }
+
+    if (image != null) {
+      picture.dispose();
+      if (_globalImageCache.length >= _maxCacheEntries) {
+        final oldestKey = _globalImageCache.keys.first;
+        final evicted = _globalImageCache.remove(oldestKey);
         evicted?.dispose();
       }
-      _globalPictureCache[key] = picture;
+      _globalImageCache[key] = image;
+      canvas.drawImageRect(
+        image,
+        Rect.fromLTWH(0, 0, image.width.toDouble(), image.height.toDouble()),
+        Offset.zero & size,
+        Paint()..filterQuality = FilterQuality.low,
+      );
+    } else {
+      canvas.drawPicture(picture);
+      picture.dispose();
     }
-    canvas.drawPicture(picture);
   }
 
   /// Subclasses override this (not [paint]) so they inherit the recording
@@ -119,13 +163,15 @@ class ArtPreviewPainter extends CustomPainter {
         if (val <= 0) continue;
         final colorKey = palette[val] ?? 0;
         if (colorKey == 0) continue;
-        (batches[colorKey] ??= <double>[]).addAll([c * cw + halfCw, y]);
+        final list = (batches[colorKey] ??= <double>[]);
+        list.add(c * cw + halfCw);
+        list.add(y);
       }
     }
 
     final paint = Paint()
       ..strokeCap = StrokeCap.square
-      ..strokeWidth = max(cw, ch);
+      ..strokeWidth = max(cw, ch) + 0.1;
     for (final entry in batches.entries) {
       paint.color = Color(entry.key);
       canvas.drawRawPoints(
@@ -141,19 +187,47 @@ class ArtPreviewPainter extends CustomPainter {
     final ch = size.height / art.gridHeight;
     final cellPaint = Paint();
 
+    // Pre-resolve gem colors (base and darker edge) once per artwork
+    final gemPalette = <int, ({Color base, Color dark})>{};
+    for (final entry in art.colorMap.entries) {
+      var color = entry.value;
+      if (dimmed) color = color.withAlpha(90);
+      gemPalette[entry.key] = (base: color, dark: _darken(color, 0.25));
+    }
+
+    // For tiny cells (e.g. thumbnails < 3px), drawing 4 faceted rings per cell
+    // cannot be resolved on screen and severely bottlenecks rendering.
+    final shortest = min(cw, ch);
+    final simplified = shortest < 3.0;
+
     for (var r = 0; r < art.gridHeight; r++) {
+      final row = art.grid[r];
+      final y = r * ch;
       for (var c = 0; c < art.gridWidth; c++) {
-        final val = art.grid[r][c];
+        final val = row[c];
         if (val <= 0) continue;
-        var color = art.colorForNumber(val) ?? const Color(0x00000000);
-        if (dimmed) color = color.withAlpha(90);
-        final rect = Rect.fromLTWH(c * cw, r * ch, cw, ch);
-        _drawGem(canvas, rect, color, cellPaint);
+        final gem = gemPalette[val];
+        if (gem == null) continue;
+        final rect = Rect.fromLTWH(c * cw, y, cw, ch);
+        if (simplified) {
+          cellPaint
+            ..style = PaintingStyle.fill
+            ..color = gem.base;
+          canvas.drawCircle(rect.center, shortest / 2, cellPaint);
+        } else {
+          _drawGem(canvas, rect, gem.base, gem.dark, cellPaint);
+        }
       }
     }
   }
 
-  void _drawGem(Canvas canvas, Rect rect, Color base, Paint cellPaint) {
+  void _drawGem(
+    Canvas canvas,
+    Rect rect,
+    Color base,
+    Color dark,
+    Paint cellPaint,
+  ) {
     final c = rect.center;
     final r = rect.shortestSide / 2;
 
@@ -166,7 +240,7 @@ class ArtPreviewPainter extends CustomPainter {
     cellPaint
       ..style = PaintingStyle.stroke
       ..strokeWidth = r * _gemRingWidth
-      ..color = _darken(base, 0.25);
+      ..color = dark;
     canvas.drawCircle(c, r * _gemRingRadius, cellPaint);
     cellPaint.style = PaintingStyle.fill;
 

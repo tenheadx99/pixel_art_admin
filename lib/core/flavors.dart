@@ -7,6 +7,7 @@ class Flavor {
   final String id;
   final String displayName;
   final String androidAppId;
+  final String? admobAppId;
   final bool gemStyle;
   final Color brandColor;
 
@@ -14,6 +15,7 @@ class Flavor {
     required this.id,
     required this.displayName,
     required this.androidAppId,
+    this.admobAppId,
     this.gemStyle = false,
     required this.brandColor,
   });
@@ -27,30 +29,35 @@ const List<Flavor> kFlavors = [
     id: 'original',
     displayName: 'Pixely',
     androidAppId: 'com.tenhead.pixelyart',
+    admobAppId: 'ca-app-pub-7469053965996793~6638258557',
     brandColor: Color(0xFF8A2BE2),
   ),
   Flavor(
     id: 'devotional',
     displayName: 'Divine Pixels',
     androidAppId: 'com.tenhead.divinepixels',
+    admobAppId: 'ca-app-pub-7469053965996793~3225607674',
     brandColor: Color(0xFFFF6D00),
   ),
   Flavor(
     id: 'anime',
     displayName: 'Anime Pixels',
     androidAppId: 'com.tenhead.animepixels',
+    admobAppId: 'ca-app-pub-7469053965996793~9417209994',
     brandColor: Color(0xFFFF4FA3),
   ),
   Flavor(
     id: 'pixelcalm',
     displayName: 'PixelCalm',
     androidAppId: 'com.tenhead.pixelcalm',
+    admobAppId: 'ca-app-pub-9064606616675657~1632911716',
     brandColor: Color(0xFF7C9070),
   ),
   Flavor(
     id: 'diamond',
     displayName: 'Gem Art',
     androidAppId: 'com.tenhead.gemart',
+    admobAppId: 'ca-app-pub-7469053965996793~7951340229',
     gemStyle: true,
     brandColor: Color(0xFF12C2E9),
   ),
@@ -58,12 +65,14 @@ const List<Flavor> kFlavors = [
     id: 'bible',
     displayName: 'Bible Pixels',
     androidAppId: 'com.tenhead.bible',
+    admobAppId: 'ca-app-pub-7469053965996793~1329082397',
     brandColor: Color(0xFF1A3FA8),
   ),
   Flavor(
     id: 'stitch',
     displayName: 'Cross Stitch',
     androidAppId: 'com.tenhead.craftcolor',
+    admobAppId: 'ca-app-pub-7469053965996793~3461430873',
     brandColor: Color(0xFFC2185B),
   ),
 ];

@@ -167,6 +167,11 @@ void main() {
       expect(find.text('Total Artworks'), findsOneWidget);
       expect(find.text('Bundled Assets'), findsOneWidget);
       expect(find.text('Remote Catalog'), findsOneWidget);
+      await tester.scrollUntilVisible(
+        find.text('Category Breakdown'),
+        500,
+        scrollable: find.byType(Scrollable).first,
+      );
       expect(find.text('Category Breakdown'), findsOneWidget);
     });
 

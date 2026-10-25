@@ -48,6 +48,7 @@ class _QueuedImage {
 class _ArtworkCreatorScreenState extends State<ArtworkCreatorScreen> {
   final _converter = ConverterService();
   final _category = TextEditingController(text: 'General');
+  String _selectedTag = 'NEW';
   final _nameEditor = TextEditingController();
 
   final List<_QueuedImage> _queue = [];
@@ -319,7 +320,7 @@ class _ArtworkCreatorScreenState extends State<ArtworkCreatorScreen> {
   PixelArt _convertOne(_QueuedImage item, {required String id}) {
     final (gridWidth, gridHeight) = _targetDims;
     final cost = _isPremium ? int.tryParse(_diamondCost.text.trim()) : null;
-    return _converter.convert(
+    final convertedArt = _converter.convert(
       bytes: item.bytes,
       id: id,
       name: item.name.isEmpty ? 'Untitled' : item.name,
@@ -346,6 +347,7 @@ class _ArtworkCreatorScreenState extends State<ArtworkCreatorScreen> {
       deduplicateColors: _deduplicateColors,
       deduplicateThreshold: _deduplicateThreshold,
     );
+    return convertedArt.copyWith(tag: _selectedTag == 'None' ? null : _selectedTag);
   }
 
   void _exportJsonDialog() {
@@ -981,6 +983,7 @@ class _ArtworkCreatorScreenState extends State<ArtworkCreatorScreen> {
                 : _category.text.trim(),
             difficulty: _difficulty,
             isPremium: _isPremium,
+            tag: _selectedTag == 'None' ? null : _selectedTag,
             diamondCost: cost,
             availableFrom: _isSeasonal ? _availableFrom : null,
             availableUntil: _isSeasonal ? _availableUntil : null,
@@ -1696,6 +1699,32 @@ class _ArtworkCreatorScreenState extends State<ArtworkCreatorScreen> {
                 );
               });
             }
+          },
+        ),
+        const SizedBox(height: 14),
+        DropdownButtonFormField<String>(
+          initialValue: _selectedTag,
+          isExpanded: true,
+          decoration: const InputDecoration(
+            labelText: 'Artwork Tag (Default: NEW)',
+            prefixIcon: Icon(Icons.label_rounded, color: Colors.blueAccent),
+            border: OutlineInputBorder(),
+            isDense: true,
+          ),
+          items: const [
+            DropdownMenuItem(value: 'NEW', child: Text('NEW (Default)')),
+            DropdownMenuItem(value: 'HOT', child: Text('HOT')),
+            DropdownMenuItem(value: 'POPULAR', child: Text('POPULAR')),
+            DropdownMenuItem(value: 'TRENDING', child: Text('TRENDING')),
+            DropdownMenuItem(value: 'None', child: Text('None (No Tag)')),
+          ],
+          onChanged: (v) {
+            setState(() {
+              _selectedTag = v ?? 'NEW';
+              if (_preview != null) {
+                _preview = _preview!.copyWith(tag: _selectedTag == 'None' ? null : _selectedTag);
+              }
+            });
           },
         ),
         const SizedBox(height: 14),

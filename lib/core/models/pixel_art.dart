@@ -15,6 +15,7 @@ class PixelArt {
   final String category;
   final int difficulty;
   final bool isPremium;
+  final String? tag;
   final int? diamondCost;
 
   /// Effective unlock cost in diamonds (per-artwork admin value, defaulting to 100).
@@ -43,6 +44,7 @@ class PixelArt {
     this.category = 'General',
     this.difficulty = 1,
     this.isPremium = false,
+    this.tag,
     this.diamondCost,
     this.availableFrom,
     this.availableUntil,
@@ -87,6 +89,7 @@ class PixelArt {
     String? category,
     int? difficulty,
     bool? isPremium,
+    String? tag,
     int? diamondCost,
     DateTime? availableFrom,
     DateTime? availableUntil,
@@ -104,6 +107,7 @@ class PixelArt {
       category: category ?? this.category,
       difficulty: difficulty ?? this.difficulty,
       isPremium: isPremium ?? this.isPremium,
+      tag: tag ?? this.tag,
       diamondCost: diamondCost ?? this.diamondCost,
       availableFrom: availableFrom ?? this.availableFrom,
       availableUntil: availableUntil ?? this.availableUntil,
@@ -130,6 +134,7 @@ class PixelArt {
       category: category,
       difficulty: difficulty,
       isPremium: isPremium,
+      tag: tag,
       diamondCost: diamondCost,
       availableFrom: availableFrom,
       availableUntil: availableUntil,
@@ -149,6 +154,7 @@ class PixelArt {
       'category': category,
       'difficulty': difficulty,
       'isPremium': isPremium,
+      if (tag != null && tag!.isNotEmpty) 'tag': tag,
       if (diamondCost != null && diamondCost! > 0) 'diamondCost': diamondCost,
       if (availableFrom != null)
         'availableFrom': availableFrom!.toIso8601String(),
@@ -179,6 +185,7 @@ class PixelArt {
       category: json['category'] as String? ?? 'General',
       difficulty: (json['difficulty'] as num?)?.toInt() ?? 1,
       isPremium: json['isPremium'] as bool? ?? false,
+      tag: json['tag'] as String?,
       diamondCost: (json['diamondCost'] as num?)?.toInt(),
       availableFrom: DateTime.tryParse(json['availableFrom'] as String? ?? ''),
       availableUntil: DateTime.tryParse(json['availableUntil'] as String? ?? ''),

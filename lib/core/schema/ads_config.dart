@@ -28,20 +28,86 @@ class AdsConfig {
     this.appOpenCooldownS,
   });
 
-  /// The app's current production values (app_constants.dart /
-  /// remote_config_service.dart) — shown as placeholders in the form.
+  /// The app's current production values (Pixely fallback) — shown as placeholders in the form.
   static const defaults = AdsConfig(
     showAds: true,
-    bannerAdUnitId: 'ca-app-pub-9064606616675657/7511066180',
-    interstitialAdUnitId: 'ca-app-pub-9064606616675657/6197984517',
-    rewardedAdUnitId: 'ca-app-pub-9064606616675657/4884902843',
-    rewardedInterstitialAdUnitId: 'ca-app-pub-9064606616675657/5354046379',
-    nativeAdUnitId: 'ca-app-pub-9064606616675657/2247696110',
-    appOpenAdUnitId: 'ca-app-pub-9064606616675657/4258216888',
+    bannerAdUnitId: 'ca-app-pub-7469053965996793/5927812118',
+    interstitialAdUnitId: 'ca-app-pub-7469053965996793/1102860845',
+    rewardedAdUnitId: 'ca-app-pub-7469053965996793/4133093722',
+    rewardedInterstitialAdUnitId: 'ca-app-pub-7469053965996793/6759257064',
+    nativeAdUnitId: 'ca-app-pub-7469053965996793/4614730448',
+    appOpenAdUnitId: 'ca-app-pub-7469053965996793/7585253572',
     interstitialCooldownS: 90,
     interstitialMinSessionS: 120,
     appOpenCooldownS: 14400,
   );
+
+  /// Dedicated production AdMob unit IDs per flavor.
+  static const Map<String, AdsConfig> flavorDefaults = {
+    'original': AdsConfig(
+      showAds: true,
+      bannerAdUnitId: 'ca-app-pub-7469053965996793/5927812118',
+      interstitialAdUnitId: 'ca-app-pub-7469053965996793/1102860845',
+      rewardedAdUnitId: 'ca-app-pub-7469053965996793/4133093722',
+      rewardedInterstitialAdUnitId: 'ca-app-pub-7469053965996793/6759257064',
+      nativeAdUnitId: 'ca-app-pub-7469053965996793/4614730448',
+      appOpenAdUnitId: 'ca-app-pub-7469053965996793/7585253572',
+      interstitialCooldownS: 90,
+      interstitialMinSessionS: 120,
+      appOpenCooldownS: 14400,
+    ),
+    'stitch': AdsConfig(
+      showAds: true,
+      bannerAdUnitId: 'ca-app-pub-7469053965996793/7432465476',
+      interstitialAdUnitId: 'ca-app-pub-7469053965996793/5561725467',
+      rewardedAdUnitId: 'ca-app-pub-7469053965996793/1211416910',
+      rewardedInterstitialAdUnitId: 'ca-app-pub-7469053965996793/6119383808',
+      nativeAdUnitId: 'ca-app-pub-7469053965996793/7668269198',
+      appOpenAdUnitId: 'ca-app-pub-7469053965996793/6337866499',
+      interstitialCooldownS: 90,
+      interstitialMinSessionS: 120,
+      appOpenCooldownS: 14400,
+    ),
+    'diamond': AdsConfig(
+      showAds: true,
+      bannerAdUnitId: 'ca-app-pub-7469053965996793/7042328094',
+      interstitialAdUnitId: 'ca-app-pub-7469053965996793/1622480459',
+      rewardedAdUnitId: 'ca-app-pub-7469053965996793/9309398789',
+      rewardedInterstitialAdUnitId: 'ca-app-pub-7469053965996793/5763151427',
+      nativeAdUnitId: 'ca-app-pub-7469053965996793/2398621486',
+      appOpenAdUnitId: 'ca-app-pub-7469053965996793/1254814799',
+      interstitialCooldownS: 90,
+      interstitialMinSessionS: 120,
+      appOpenCooldownS: 14400,
+    ),
+    'anime': AdsConfig(
+      showAds: true,
+      bannerAdUnitId: 'ca-app-pub-7469053965996793/9827528678',
+      interstitialAdUnitId: 'ca-app-pub-7469053965996793/1862153607',
+      rewardedAdUnitId: 'ca-app-pub-7469053965996793/2184753081',
+      rewardedInterstitialAdUnitId: 'ca-app-pub-7469053965996793/9292342051',
+      nativeAdUnitId: 'ca-app-pub-7469053965996793/5324167726',
+      appOpenAdUnitId: 'ca-app-pub-7469053965996793/5888283667',
+      interstitialCooldownS: 90,
+      interstitialMinSessionS: 120,
+      appOpenCooldownS: 14400,
+    ),
+    'bible': AdsConfig(
+      showAds: true,
+      bannerAdUnitId: 'ca-app-pub-7469053965996793/3502538332',
+      interstitialAdUnitId: 'ca-app-pub-7469053965996793/1649655754',
+      rewardedAdUnitId: 'ca-app-pub-7469053965996793/9636701846',
+      rewardedInterstitialAdUnitId: 'ca-app-pub-7469053965996793/3484472449',
+      nativeAdUnitId: 'ca-app-pub-7469053965996793/2792091897',
+      appOpenAdUnitId: 'ca-app-pub-7469053965996793/1757466962',
+      interstitialCooldownS: 90,
+      interstitialMinSessionS: 120,
+      appOpenCooldownS: 14400,
+    ),
+  };
+
+  static AdsConfig defaultsForFlavor(String flavorId) =>
+      flavorDefaults[flavorId] ?? defaults;
 
   factory AdsConfig.fromMap(Map<String, dynamic> map) {
     return AdsConfig(

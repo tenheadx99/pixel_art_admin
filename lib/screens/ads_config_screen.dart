@@ -116,6 +116,25 @@ class _AdsConfigScreenState extends State<AdsConfigScreen> {
     );
   }
 
+  void _fillFlavorProductionIds() {
+    final d = AdsConfig.defaultsForFlavor(_flavorId);
+    setState(() {
+      _banner.text = d.bannerAdUnitId ?? '';
+      _interstitial.text = d.interstitialAdUnitId ?? '';
+      _rewarded.text = d.rewardedAdUnitId ?? '';
+      _rewardedInterstitial.text = d.rewardedInterstitialAdUnitId ?? '';
+      _native.text = d.nativeAdUnitId ?? '';
+      _appOpen.text = d.appOpenAdUnitId ?? '';
+      _isDirty = true;
+    });
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text('Filled official production ad IDs for ${flavorById(_flavorId).displayName}'),
+        duration: const Duration(seconds: 2),
+      ),
+    );
+  }
+
   Future<void> _cloneFromOtherFlavor() async {
     final otherFlavors = kFlavors.where((f) => f.id != _flavorId).toList();
     if (otherFlavors.isEmpty) return;
@@ -212,6 +231,7 @@ class _AdsConfigScreenState extends State<AdsConfigScreen> {
     final jsonPretty = const JsonEncoder.withIndent('  ').convert(configMap);
 
     final rcPrefix = flavor.id == 'original' ? 'pixelyart' : flavor.id;
+    final d = AdsConfig.defaultsForFlavor(_flavorId);
 
     final keysList = [
       (
@@ -227,7 +247,7 @@ class _AdsConfigScreenState extends State<AdsConfigScreen> {
         type: 'String?',
         desc: 'AdMob Banner unit ID',
         current: _banner.text.trim().isEmpty
-            ? AdsConfig.defaults.bannerAdUnitId!
+            ? (d.bannerAdUnitId ?? '')
             : _banner.text.trim()
       ),
       (
@@ -236,7 +256,7 @@ class _AdsConfigScreenState extends State<AdsConfigScreen> {
         type: 'String?',
         desc: 'AdMob Interstitial unit ID',
         current: _interstitial.text.trim().isEmpty
-            ? AdsConfig.defaults.interstitialAdUnitId!
+            ? (d.interstitialAdUnitId ?? '')
             : _interstitial.text.trim()
       ),
       (
@@ -245,7 +265,7 @@ class _AdsConfigScreenState extends State<AdsConfigScreen> {
         type: 'String?',
         desc: 'AdMob Rewarded Video unit ID',
         current: _rewarded.text.trim().isEmpty
-            ? AdsConfig.defaults.rewardedAdUnitId!
+            ? (d.rewardedAdUnitId ?? '')
             : _rewarded.text.trim()
       ),
       (
@@ -254,7 +274,7 @@ class _AdsConfigScreenState extends State<AdsConfigScreen> {
         type: 'String?',
         desc: 'AdMob Rewarded Interstitial unit ID',
         current: _rewardedInterstitial.text.trim().isEmpty
-            ? AdsConfig.defaults.rewardedInterstitialAdUnitId!
+            ? (d.rewardedInterstitialAdUnitId ?? '')
             : _rewardedInterstitial.text.trim()
       ),
       (
@@ -263,7 +283,7 @@ class _AdsConfigScreenState extends State<AdsConfigScreen> {
         type: 'String?',
         desc: 'AdMob Native Ad unit ID',
         current: _native.text.trim().isEmpty
-            ? AdsConfig.defaults.nativeAdUnitId!
+            ? (d.nativeAdUnitId ?? '')
             : _native.text.trim()
       ),
       (
@@ -272,7 +292,7 @@ class _AdsConfigScreenState extends State<AdsConfigScreen> {
         type: 'String?',
         desc: 'AdMob App Open unit ID',
         current: _appOpen.text.trim().isEmpty
-            ? AdsConfig.defaults.appOpenAdUnitId!
+            ? (d.appOpenAdUnitId ?? '')
             : _appOpen.text.trim()
       ),
       (
@@ -281,7 +301,7 @@ class _AdsConfigScreenState extends State<AdsConfigScreen> {
         type: 'int?',
         desc: 'Minimum seconds between consecutive interstitials',
         current: _interstitialCooldown.text.trim().isEmpty
-            ? '${AdsConfig.defaults.interstitialCooldownS}s'
+            ? '${d.interstitialCooldownS ?? 90}s'
             : '${_interstitialCooldown.text}s'
       ),
       (
@@ -290,7 +310,7 @@ class _AdsConfigScreenState extends State<AdsConfigScreen> {
         type: 'int?',
         desc: 'Grace period (seconds) after launch before first interstitial',
         current: _interstitialMinSession.text.trim().isEmpty
-            ? '${AdsConfig.defaults.interstitialMinSessionS}s'
+            ? '${d.interstitialMinSessionS ?? 120}s'
             : '${_interstitialMinSession.text}s'
       ),
       (
@@ -299,7 +319,7 @@ class _AdsConfigScreenState extends State<AdsConfigScreen> {
         type: 'int?',
         desc: 'Minimum seconds between consecutive app open ads',
         current: _appOpenCooldown.text.trim().isEmpty
-            ? '${AdsConfig.defaults.appOpenCooldownS}s'
+            ? '${d.appOpenCooldownS ?? 14400}s'
             : '${_appOpenCooldown.text}s'
       ),
     ];
@@ -799,6 +819,31 @@ class _AdsConfigScreenState extends State<AdsConfigScreen> {
                           ],
                         ),
                       ),
+                      if (flavor.admobAppId != null)
+                        Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                          decoration: BoxDecoration(
+                            color: Colors.amber.withValues(alpha: 0.1),
+                            borderRadius: BorderRadius.circular(10),
+                            border: Border.all(color: Colors.amber.withValues(alpha: 0.3)),
+                          ),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              const Icon(Icons.ad_units_rounded, size: 14, color: Colors.amber),
+                              const SizedBox(width: 6),
+                              SelectableText(
+                                'App ID: ${flavor.admobAppId}',
+                                style: const TextStyle(
+                                  fontSize: 11,
+                                  fontWeight: FontWeight.w600,
+                                  color: Colors.amber,
+                                  fontFamily: 'monospace',
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
                       Row(
                         mainAxisSize: MainAxisSize.min,
                         children: [
@@ -840,6 +885,15 @@ class _AdsConfigScreenState extends State<AdsConfigScreen> {
                         onPressed: _cloneFromOtherFlavor,
                         icon: const Icon(Icons.copy_rounded, size: 15),
                         label: const Text('Clone From Flavor', style: TextStyle(fontSize: 12)),
+                      ),
+                      OutlinedButton.icon(
+                        style: OutlinedButton.styleFrom(
+                          visualDensity: VisualDensity.compact,
+                          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                        ),
+                        onPressed: _fillFlavorProductionIds,
+                        icon: const Icon(Icons.verified_rounded, size: 15),
+                        label: const Text('Fill Flavor IDs', style: TextStyle(fontSize: 12)),
                       ),
                       OutlinedButton.icon(
                         style: OutlinedButton.styleFrom(
@@ -1114,7 +1168,7 @@ class _AdsConfigScreenState extends State<AdsConfigScreen> {
   }
 
   Widget _buildAdUnitsCard(BuildContext context) {
-    const d = AdsConfig.defaults;
+    final d = AdsConfig.defaultsForFlavor(_flavorId);
     final theme = Theme.of(context);
 
     return Card(
@@ -1178,8 +1232,7 @@ class _AdsConfigScreenState extends State<AdsConfigScreen> {
               formatTag: 'REWARDED INTERSTITIAL',
               icon: Icons.auto_awesome_motion_rounded,
               label: 'Rewarded Interstitial Ad Unit ID',
-              hint: d.rewardedInterstitialAdUnitId ??
-                  'ca-app-pub-9064606616675657/5354046379',
+              hint: d.rewardedInterstitialAdUnitId ?? '',
             ),
             _adUnitField(
               controller: _native,
@@ -1188,8 +1241,7 @@ class _AdsConfigScreenState extends State<AdsConfigScreen> {
               formatTag: 'NATIVE FEED',
               icon: Icons.view_quilt_rounded,
               label: 'Native Ad Unit ID',
-              hint: d.nativeAdUnitId ??
-                  'ca-app-pub-9064606616675657/2247696110',
+              hint: d.nativeAdUnitId ?? '',
             ),
             _adUnitField(
               controller: _appOpen,
@@ -1207,7 +1259,7 @@ class _AdsConfigScreenState extends State<AdsConfigScreen> {
   }
 
   Widget _buildPacingCard(BuildContext context) {
-    const d = AdsConfig.defaults;
+    final d = AdsConfig.defaultsForFlavor(_flavorId);
     final theme = Theme.of(context);
 
     return Column(

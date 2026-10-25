@@ -41,6 +41,9 @@ class FirestorePaths {
   /// Remote artwork ids are prefixed so they can never collide with bundled
   /// ids (which also keeps the app's per-art SharedPreferences keys stable).
   static const String remoteArtIdPrefix = 'rmt_';
+
+  /// Promoted apps for cross-promotion across all flavors.
+  static const String promotedAppsCol = '$root/common/promoted_apps';
 }
 
 /// Fields on the flavor root doc.

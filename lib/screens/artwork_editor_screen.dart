@@ -46,6 +46,8 @@ class _ArtworkEditorScreenState extends State<ArtworkEditorScreen> {
 
   late final PixelArt _original = widget.entry.art;
   late PixelArt _art = _original;
+  late Map<int, int> _counts = ConverterService.usageCounts(_original);
+  late List<int> _paletteNumbers = _original.colorMap.keys.toList()..sort();
 
   final List<PixelArt> _undo = [];
   final List<PixelArt> _redo = [];
@@ -84,11 +86,14 @@ class _ArtworkEditorScreenState extends State<ArtworkEditorScreen> {
   /// clears redo, and drops the selection if its color no longer exists.
   void _apply(PixelArt next) {
     if (identical(next, _art)) return;
+    ArtPreviewPainter.invalidate(next.id);
     setState(() {
       _undo.add(_art);
       if (_undo.length > _undoCap) _undo.removeAt(0);
       _redo.clear();
       _art = next;
+      _counts = ConverterService.usageCounts(next);
+      _paletteNumbers = next.colorMap.keys.toList()..sort();
       _mergeMode = false;
       if (_selected != null && !next.colorMap.containsKey(_selected)) {
         _selected = null;
@@ -98,9 +103,13 @@ class _ArtworkEditorScreenState extends State<ArtworkEditorScreen> {
 
   void _undoOne() {
     if (_undo.isEmpty) return;
+    final prev = _undo.removeLast();
+    ArtPreviewPainter.invalidate(prev.id);
     setState(() {
       _redo.add(_art);
-      _art = _undo.removeLast();
+      _art = prev;
+      _counts = ConverterService.usageCounts(prev);
+      _paletteNumbers = prev.colorMap.keys.toList()..sort();
       _mergeMode = false;
       if (_selected != null && !_art.colorMap.containsKey(_selected)) {
         _selected = null;
@@ -110,9 +119,13 @@ class _ArtworkEditorScreenState extends State<ArtworkEditorScreen> {
 
   void _redoOne() {
     if (_redo.isEmpty) return;
+    final next = _redo.removeLast();
+    ArtPreviewPainter.invalidate(next.id);
     setState(() {
       _undo.add(_art);
-      _art = _redo.removeLast();
+      _art = next;
+      _counts = ConverterService.usageCounts(next);
+      _paletteNumbers = next.colorMap.keys.toList()..sort();
       _mergeMode = false;
       if (_selected != null && !_art.colorMap.containsKey(_selected)) {
         _selected = null;
@@ -646,14 +659,16 @@ class _ArtworkEditorScreenState extends State<ArtworkEditorScreen> {
                         minScale: 0.8,
                         maxScale: 8.0,
                         child: Center(
-                          child: AspectRatio(
-                            aspectRatio: shown.gridWidth / shown.gridHeight,
-                            child: CustomPaint(
-                              painter: HighlightedArtPreviewPainter(
-                                art: shown,
-                                gemStyle: widget.gemStyle,
-                                highlightedColor:
-                                    _showOriginal ? null : _selected,
+                          child: RepaintBoundary(
+                            child: AspectRatio(
+                              aspectRatio: shown.gridWidth / shown.gridHeight,
+                              child: CustomPaint(
+                                painter: HighlightedArtPreviewPainter(
+                                  art: shown,
+                                  gemStyle: widget.gemStyle,
+                                  highlightedColor:
+                                      _showOriginal ? null : _selected,
+                                ),
                               ),
                             ),
                           ),
@@ -719,8 +734,8 @@ class _ArtworkEditorScreenState extends State<ArtworkEditorScreen> {
 
   Widget _paletteCard(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
-    final counts = ConverterService.usageCounts(_art);
-    final numbers = _art.colorMap.keys.toList()..sort();
+    final counts = _counts;
+    final numbers = _paletteNumbers;
 
     final String hint;
     if (_mergeMode && _selected != null) {

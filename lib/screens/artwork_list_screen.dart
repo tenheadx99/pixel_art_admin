@@ -339,6 +339,56 @@ class _ArtworkListScreenState extends State<ArtworkListScreen> {
     });
   }
 
+  Future<void> _editTag(CatalogEntry entry) async {
+    final catalog = context.read<CatalogService>();
+    final currentTag = entry.tag ?? '';
+    final options = ['None (Clear)', 'NEW', 'POPULAR', 'HOT', 'TRENDING'];
+    final result = await showDialog<String>(
+      context: context,
+      builder: (context) => SimpleDialog(
+        title: Text('Tag / Badge — ${entry.art.name}'),
+        children: options.map((opt) {
+          final isNone = opt.startsWith('None');
+          final val = isNone ? '' : opt;
+          final isSelected = val.toLowerCase() == currentTag.toLowerCase();
+          return ListTile(
+            leading: Icon(
+              isSelected ? Icons.check_circle_rounded : Icons.radio_button_unchecked_rounded,
+              color: isSelected ? Theme.of(context).colorScheme.primary : null,
+            ),
+            title: Text(opt, style: TextStyle(fontWeight: isSelected ? FontWeight.bold : FontWeight.normal)),
+            onTap: () => Navigator.pop(context, val),
+          );
+        }).toList(),
+      ),
+    );
+    if (result == null || (result.isEmpty && currentTag.isEmpty) || (result.isNotEmpty && result.toLowerCase() == currentTag.toLowerCase())) return;
+
+    final newTag = result.isEmpty ? null : result;
+
+    await _run(() {
+      if (entry.isBundled) {
+        final o = entry.override;
+        return catalog.saveOverride(
+          _flavorId,
+          ArtworkOverride(
+            artId: entry.art.id,
+            hidden: o?.hidden,
+            isPremium: o?.isPremium,
+            diamondCost: o?.diamondCost,
+            category: o?.category,
+            sortOrder: o?.sortOrder,
+            tag: newTag,
+          ),
+        );
+      }
+      return catalog.updateRemote(_flavorId, entry.art.id, {
+        'tag': newTag,
+      });
+    });
+  }
+
+
   Future<void> _editDiamondCost(CatalogEntry entry) async {
     final catalog = context.read<CatalogService>();
     final controller = TextEditingController(
@@ -740,7 +790,7 @@ class _ArtworkListScreenState extends State<ArtworkListScreen> {
         else if (_isGridView)
           Expanded(
             child: GridView.builder(
-              cacheExtent: 300,
+              cacheExtent: 800,
               padding: EdgeInsets.all(isMobile ? 12 : 20),
               gridDelegate: SliverGridDelegateWithMaxCrossAxisExtent(
                 maxCrossAxisExtent: isMobile ? 190 : 250,
@@ -756,7 +806,7 @@ class _ArtworkListScreenState extends State<ArtworkListScreen> {
         else
           Expanded(
             child: ListView.builder(
-              cacheExtent: 300,
+              cacheExtent: 800,
               padding: EdgeInsets.all(isMobile ? 12 : 20),
               itemCount: visible.length,
               itemBuilder: (context, i) =>
@@ -1649,6 +1699,7 @@ class _ArtworkListScreenState extends State<ArtworkListScreen> {
         ),
         Expanded(
           child: ReorderableListView.builder(
+            cacheExtent: 800,
             padding: EdgeInsets.all(isMobile ? 12 : 20),
             itemCount: entries.length,
             onReorder: (oldIndex, newIndex) {
@@ -1661,50 +1712,52 @@ class _ArtworkListScreenState extends State<ArtworkListScreen> {
             },
             itemBuilder: (context, i) {
               final art = entries[i].art;
-              return Card(
+              return RepaintBoundary(
                 key: ValueKey(art.id),
-                margin: const EdgeInsets.only(bottom: 8),
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(12),
-                  side: BorderSide(
-                    color:
-                        theme.colorScheme.outlineVariant.withValues(alpha: 0.4),
+                child: Card(
+                  margin: const EdgeInsets.only(bottom: 8),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(12),
+                    side: BorderSide(
+                      color:
+                          theme.colorScheme.outlineVariant.withValues(alpha: 0.4),
+                    ),
                   ),
-                ),
-                child: ListTile(
-                  leading: Container(
-                    width: 48,
-                    height: 48,
-                    padding: const EdgeInsets.all(3),
-                    decoration: BoxDecoration(
-                      color: theme.colorScheme.surfaceContainerHighest
-                          .withValues(alpha: 0.4),
-                      borderRadius: BorderRadius.circular(8),
-                      border: Border.all(
-                        color: theme.colorScheme.outlineVariant
-                            .withValues(alpha: 0.3),
+                  child: ListTile(
+                    leading: Container(
+                      width: 48,
+                      height: 48,
+                      padding: const EdgeInsets.all(3),
+                      decoration: BoxDecoration(
+                        color: theme.colorScheme.surfaceContainerHighest
+                            .withValues(alpha: 0.4),
+                        borderRadius: BorderRadius.circular(8),
+                        border: Border.all(
+                          color: theme.colorScheme.outlineVariant
+                              .withValues(alpha: 0.3),
+                        ),
+                      ),
+                      child: Center(
+                        child: ArtPreview(
+                          art: art,
+                          gemStyle: gemStyle,
+                          size: 42,
+                        ),
                       ),
                     ),
-                    child: Center(
-                      child: ArtPreview(
-                        art: art,
-                        gemStyle: gemStyle,
-                        size: 42,
+                    title: Text(
+                      art.name,
+                      style: const TextStyle(fontWeight: FontWeight.w600),
+                    ),
+                    subtitle: Text(
+                      '${art.id} • ${entries[i].category} • ${art.gridWidth}×${art.gridHeight}',
+                      style: TextStyle(
+                        fontSize: 11,
+                        color: theme.colorScheme.outline,
                       ),
                     ),
+                    trailing: const Icon(Icons.drag_handle_rounded),
                   ),
-                  title: Text(
-                    art.name,
-                    style: const TextStyle(fontWeight: FontWeight.w600),
-                  ),
-                  subtitle: Text(
-                    '${art.id} • ${entries[i].category} • ${art.gridWidth}×${art.gridHeight}',
-                    style: TextStyle(
-                      fontSize: 11,
-                      color: theme.colorScheme.outline,
-                    ),
-                  ),
-                  trailing: const Icon(Icons.drag_handle_rounded),
                 ),
               );
             },
@@ -1726,8 +1779,10 @@ class _ArtworkListScreenState extends State<ArtworkListScreen> {
     final isSelected = _selectedArtIds.contains(art.id);
     final theme = Theme.of(context);
 
-    return Card(
-      clipBehavior: Clip.antiAlias,
+    return RepaintBoundary(
+      key: ValueKey(art.id),
+      child: Card(
+        clipBehavior: Clip.antiAlias,
       elevation: isSelected ? 2 : 0,
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(14),
@@ -1811,6 +1866,24 @@ class _ArtworkListScreenState extends State<ArtworkListScreen> {
                             ),
                           ),
                         ],
+                      ),
+                    ),
+                  ],
+                  if (entry.tag != null && entry.tag!.isNotEmpty) ...[
+                    const SizedBox(width: 4),
+                    Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 2),
+                      decoration: BoxDecoration(
+                        color: Colors.blue.withValues(alpha: 0.15),
+                        borderRadius: BorderRadius.circular(6),
+                      ),
+                      child: Text(
+                        entry.tag!.toUpperCase(),
+                        style: TextStyle(
+                          fontSize: 9,
+                          fontWeight: FontWeight.bold,
+                          color: Colors.blue.shade700,
+                        ),
                       ),
                     ),
                   ],
@@ -2032,6 +2105,16 @@ class _ArtworkListScreenState extends State<ArtworkListScreen> {
                                 ],
                               ),
                             ),
+                            PopupMenuItem(
+                              onTap: () => _editTag(entry),
+                              child: Row(
+                                children: [
+                                  const Icon(Icons.label_rounded, size: 16, color: Colors.blueAccent),
+                                  const SizedBox(width: 8),
+                                  Text(entry.tag != null ? 'Tag: ${entry.tag}' : 'Set Tag (NEW/HOT)'),
+                                ],
+                              ),
+                            ),
                             if (!entry.isBundled)
                               PopupMenuItem(
                                 onTap: () => _editAvailability(entry),
@@ -2149,6 +2232,7 @@ class _ArtworkListScreenState extends State<ArtworkListScreen> {
           ],
         ),
       ),
+    ),
     );
   }
 
@@ -2256,9 +2340,11 @@ class _ArtworkListScreenState extends State<ArtworkListScreen> {
       ),
     );
 
-    return Card(
-      elevation: 0,
-      margin: const EdgeInsets.only(bottom: 8),
+    return RepaintBoundary(
+      key: ValueKey(art.id),
+      child: Card(
+        elevation: 0,
+        margin: const EdgeInsets.only(bottom: 8),
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(12),
         side: BorderSide(
@@ -2486,6 +2572,16 @@ class _ArtworkListScreenState extends State<ArtworkListScreen> {
                           ],
                         ),
                       ),
+                      PopupMenuItem(
+                        onTap: () => _editTag(entry),
+                        child: Row(
+                          children: [
+                            const Icon(Icons.label_rounded, size: 18, color: Colors.blueAccent),
+                            const SizedBox(width: 8),
+                            Text(entry.tag != null ? 'Tag: ${entry.tag}' : 'Set Tag (NEW/HOT)'),
+                          ],
+                        ),
+                      ),
                       if (!entry.isBundled)
                         PopupMenuItem(
                           onTap: () => _editAvailability(entry),
@@ -2526,6 +2622,7 @@ class _ArtworkListScreenState extends State<ArtworkListScreen> {
           ],
         ),
       ),
+    ),
     );
   }
 }

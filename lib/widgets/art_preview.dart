@@ -38,16 +38,16 @@ class ArtPreview extends StatelessWidget {
         borderRadius: BorderRadius.circular(8),
       ),
       child: Center(
-        child: AspectRatio(
-          aspectRatio: art.gridWidth / art.gridHeight,
-          child: ClipRRect(
-            borderRadius: BorderRadius.circular(4),
-            child: Stack(
-              fit: StackFit.expand,
-              children: [
-                const CustomPaint(painter: CheckerboardPainter()),
-                RepaintBoundary(
-                  child: CustomPaint(
+        child: RepaintBoundary(
+          child: AspectRatio(
+            aspectRatio: art.gridWidth / art.gridHeight,
+            child: ClipRRect(
+              borderRadius: BorderRadius.circular(4),
+              child: Stack(
+                fit: StackFit.expand,
+                children: [
+                  const CustomPaint(painter: CheckerboardPainter()),
+                  CustomPaint(
                     painter: highlightedColor != null
                         ? HighlightedArtPreviewPainter(
                             art: art,
@@ -56,9 +56,9 @@ class ArtPreview extends StatelessWidget {
                           )
                         : ArtPreviewPainter(art: art, gemStyle: gemStyle),
                   ),
-                ),
-                ?overlay,
-              ],
+                  ?overlay,
+                ],
+              ),
             ),
           ),
         ),

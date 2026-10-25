@@ -30,6 +30,9 @@ class CatalogEntry {
   String get category =>
       isBundled ? (override?.category ?? art.category) : art.category;
 
+  String? get tag =>
+      isBundled ? (override?.tag ?? art.tag) : art.tag;
+
   int get sortOrder =>
       isBundled ? (override?.sortOrder ?? manifestIndex) : (remote?.sortOrder ?? manifestIndex);
 }

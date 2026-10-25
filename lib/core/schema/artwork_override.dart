@@ -8,6 +8,7 @@ class ArtworkOverride {
   final int? diamondCost;
   final String? category;
   final int? sortOrder;
+  final String? tag;
 
   const ArtworkOverride({
     required this.artId,
@@ -16,6 +17,7 @@ class ArtworkOverride {
     this.diamondCost,
     this.category,
     this.sortOrder,
+    this.tag,
   });
 
   bool get isEmpty =>
@@ -23,7 +25,8 @@ class ArtworkOverride {
       isPremium == null &&
       diamondCost == null &&
       category == null &&
-      sortOrder == null;
+      sortOrder == null &&
+      tag == null;
 
   factory ArtworkOverride.fromMap(String artId, Map<String, dynamic> map) {
     final cat = map['category'] as String?;
@@ -34,6 +37,7 @@ class ArtworkOverride {
       diamondCost: (map['diamondCost'] as num?)?.toInt(),
       category: (cat == null || cat.isEmpty) ? null : cat,
       sortOrder: (map['sortOrder'] as num?)?.toInt(),
+      tag: map['tag'] as String?,
     );
   }
 
@@ -44,6 +48,7 @@ class ArtworkOverride {
       if (diamondCost != null) 'diamondCost': diamondCost,
       if (category != null) 'category': category,
       if (sortOrder != null) 'sortOrder': sortOrder,
+      if (tag != null && tag!.isNotEmpty) 'tag': tag,
     };
   }
 }
