@@ -4,22 +4,54 @@
     // For more information, visit: https://go.microsoft.com/fwlink/?linkid=830387
     "version": "0.2.0",
     "configurations": [
-    
         {
-            "name": "pixel_art_admin",
-            "request": "launch",
-            "type": "dart"
-        },
-        {
-            "name": "pixel_art_admin (profile mode)",
+            "name": "pixel_art_admin (Connected Android Device)",
             "request": "launch",
             "type": "dart",
+            "deviceId": "2109119DI",
+            "program": "lib/main.dart"
+        },
+        {
+            "name": "pixel_art_admin (Selected Device)",
+            "request": "launch",
+            "type": "dart",
+            "program": "lib/main.dart"
+        },
+        {
+            "name": "pixel_art_admin (Attach to Running Device)",
+            "request": "attach",
+            "type": "dart",
+            "deviceId": "2109119DI",
+            "program": "lib/main.dart"
+        },
+        {
+            "name": "pixel_art_admin (Linux Desktop)",
+            "request": "launch",
+            "type": "dart",
+            "deviceId": "linux",
+            "program": "lib/main.dart"
+        },
+        {
+            "name": "pixel_art_admin (Chrome Web)",
+            "request": "launch",
+            "type": "dart",
+            "deviceId": "chrome",
+            "program": "lib/main.dart"
+        },
+        {
+            "name": "pixel_art_admin (Profile Mode - Device)",
+            "request": "launch",
+            "type": "dart",
+            "deviceId": "2109119DI",
+            "program": "lib/main.dart",
             "flutterMode": "profile"
         },
         {
-            "name": "pixel_art_admin (release mode)",
+            "name": "pixel_art_admin (Release Mode - Device)",
             "request": "launch",
             "type": "dart",
+            "deviceId": "2109119DI",
+            "program": "lib/main.dart",
             "flutterMode": "release"
         }
     ]
