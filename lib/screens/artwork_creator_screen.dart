@@ -22,6 +22,7 @@ import '../widgets/color_picker_dialog.dart';
 import '../widgets/curtain_compare_slider.dart';
 import '../widgets/flavor_icon.dart';
 import '../widgets/image_crop_dialog.dart';
+import 'manual_background_remover_screen.dart';
 
 
 /// Upload one or many PNGs/JPGs, tune grid size and color count with a live
@@ -29,7 +30,8 @@ import '../widgets/image_crop_dialog.dart';
 /// similar palette colors, and publish — live or as a draft — to the
 /// selected flavor's remote catalog. Settings apply to the whole batch.
 class ArtworkCreatorScreen extends StatefulWidget {
-  const ArtworkCreatorScreen({super.key});
+  final int? initialStep;
+  const ArtworkCreatorScreen({super.key, this.initialStep});
 
   @override
   State<ArtworkCreatorScreen> createState() => _ArtworkCreatorScreenState();
@@ -37,12 +39,14 @@ class ArtworkCreatorScreen extends StatefulWidget {
 
 class _QueuedImage {
   final String fileName;
-  final Uint8List bytes;
+  Uint8List bytes;
+  final Uint8List originalBytes;
   String name;
   Rect? cropRect;
 
   _QueuedImage({required this.fileName, required this.bytes, this.cropRect})
-      : name = fileName
+      : originalBytes = bytes,
+        name = fileName
             .replaceAll(RegExp(r'\.[^.]+$'), '')
             .replaceAll(RegExp(r'[_-]+'), ' ');
 }
@@ -147,10 +151,6 @@ class _ArtworkCreatorScreenState extends State<ArtworkCreatorScreen> {
     _splitPartsY = py;
   }
 
-  /// First app release that understands `partsX`/`partsY`; older builds skip
-  /// the doc entirely (mergeCatalog checks `minAppVersion`). Keep in sync
-  /// with the release that ships split support.
-  static const _splitMinAppVersion = RemoteArtwork.splitMinAppVersion;
   bool _splitLarge = false;
   double _maxColors = 16;
   double _brightness = 0.0;
@@ -183,6 +183,17 @@ class _ArtworkCreatorScreenState extends State<ArtworkCreatorScreen> {
   final _diamondCost = TextEditingController(text: '100');
   int _previewTab = 0; // 0 = Pixel Art, 1 = Reference, 2 = Side-by-Side, 3 = Curtain Split
   int _mobileTabIndex = 0; // 0 = Art & Palette, 1 = Settings, 2 = Publish
+  int _desktopStepIndex = 0; // 0 = Source & Crop, 1 = Settings, 2 = Publish, 3 = View All
+  bool _colorGradingExpanded = false;
+
+  @override
+  void initState() {
+    super.initState();
+    if (widget.initialStep != null) {
+      _desktopStepIndex = widget.initialStep!;
+      _mobileTabIndex = widget.initialStep!;
+    }
+  }
 
   bool _isPresetActive(ColorPreset preset) {
     return (_brightness - preset.brightness).abs() < 0.01 &&
@@ -214,6 +225,7 @@ class _ArtworkCreatorScreenState extends State<ArtworkCreatorScreen> {
       _redo.clear();
       _convertError = null;
       _mobileTabIndex = 0;
+      _desktopStepIndex = 0;
     });
     ArtPreviewPainter.clearCache();
   }
@@ -269,6 +281,31 @@ class _ArtworkCreatorScreenState extends State<ArtworkCreatorScreen> {
       item.cropRect = cropResult;
     });
     _scheduleConvert(immediate: true);
+  }
+
+  Future<void> _openManualBgRemover() async {
+    final item = _current;
+    if (item == null) return;
+    final resultBytes = await Navigator.of(context).push<Uint8List>(
+      MaterialPageRoute(
+        builder: (context) => ManualBackgroundRemoverScreen(
+          imageBytes: item.bytes,
+          imageName: item.name,
+        ),
+      ),
+    );
+    if (resultBytes != null && mounted) {
+      setState(() {
+        item.bytes = resultBytes;
+      });
+      _scheduleConvert(immediate: true);
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Manual background removal applied'),
+          duration: Duration(seconds: 2),
+        ),
+      );
+    }
   }
 
   void _select(int index) {
@@ -1371,12 +1408,7 @@ class _ArtworkCreatorScreenState extends State<ArtworkCreatorScreen> {
         const SizedBox(height: 8),
         SwitchListTile(
           contentPadding: EdgeInsets.zero,
-          title: Text('Large artwork — split into '
-              '$_splitPartsX×$_splitPartsY '
-              '(${_splitDims.$1}×${_splitDims.$2})'),
-          subtitle: Text('The app colors it one '
-              '${_splitDims.$1 ~/ _splitPartsX}×${_splitDims.$2 ~/ _splitPartsY} '
-              'part at a time; requires app $_splitMinAppVersion+'),
+          title: const Text('Enable Split Mode'),
           value: _splitLarge,
           onChanged: (v) {
             setState(() => _splitLarge = v);
@@ -1466,26 +1498,6 @@ class _ArtworkCreatorScreenState extends State<ArtworkCreatorScreen> {
         ],
         _sliderRow(
           context,
-          label: _splitLarge
-              ? 'Grid size ($_splitPartsX×$_splitPartsY split)'
-              : 'Grid size (long edge)',
-          value: '${_targetDims.$1}×${_targetDims.$2}',
-          slider: Slider(
-            value: _gridSizes.indexOf(_gridSize).toDouble(),
-            min: 0,
-            max: (_gridSizes.length - 1).toDouble(),
-            divisions: _gridSizes.length - 1,
-            label: '$_gridSize',
-            onChanged: _splitLarge
-                ? null
-                : (v) {
-                    setState(() => _gridSize = _gridSizes[v.round()]);
-                    _scheduleConvert();
-                  },
-          ),
-        ),
-        _sliderRow(
-          context,
           label: 'Max colors',
           value: '${_maxColors.round()}',
           slider: Slider(
@@ -1504,98 +1516,158 @@ class _ArtworkCreatorScreenState extends State<ArtworkCreatorScreen> {
         const Divider(height: 24),
 
         // --- 2. Color Mood & Grading ---
-        Row(
-          children: [
-            Icon(Icons.palette_outlined, size: 16, color: scheme.primary),
-            const SizedBox(width: 8),
-            Expanded(
-              child: Text(
-                'Color grading preset',
-                style: Theme.of(context).textTheme.labelMedium?.copyWith(
-                      fontWeight: FontWeight.w700,
-                    ),
-              ),
+        Container(
+          decoration: BoxDecoration(
+            color: scheme.surfaceContainerHighest.withValues(alpha: 0.35),
+            borderRadius: BorderRadius.circular(12),
+            border: Border.all(
+              color: scheme.outlineVariant.withValues(alpha: 0.5),
             ),
-          ],
-        ),
-        const SizedBox(height: 8),
-        Wrap(
-          spacing: 6,
-          runSpacing: 6,
-          children: [
-            for (final preset in ColorPreset.values)
-              ChoiceChip(
-                label: Text(preset.label),
-                selected: _isPresetActive(preset),
-                onSelected: (_) => _applyColorPreset(preset),
+          ),
+          child: Column(
+            children: [
+              InkWell(
+                borderRadius: BorderRadius.circular(12),
+                onTap: () => setState(
+                    () => _colorGradingExpanded = !_colorGradingExpanded),
+                child: Padding(
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                  child: Row(
+                    children: [
+                      Icon(Icons.palette_outlined,
+                          size: 16, color: scheme.primary),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Text(
+                          'Color grading preset',
+                          style:
+                              Theme.of(context).textTheme.labelMedium?.copyWith(
+                                    fontWeight: FontWeight.w700,
+                                  ),
+                        ),
+                      ),
+                      if (_brightness != 0 ||
+                          _contrast != 0 ||
+                          _saturation != 0) ...[
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                              horizontal: 6, vertical: 2),
+                          decoration: BoxDecoration(
+                            color: scheme.primaryContainer,
+                            borderRadius: BorderRadius.circular(8),
+                          ),
+                          child: Text(
+                            'Active',
+                            style: TextStyle(
+                              fontSize: 10,
+                              fontWeight: FontWeight.bold,
+                              color: scheme.onPrimaryContainer,
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 6),
+                      ],
+                      Icon(
+                        _colorGradingExpanded
+                            ? Icons.expand_less_rounded
+                            : Icons.expand_more_rounded,
+                        color: scheme.onSurfaceVariant,
+                      ),
+                    ],
+                  ),
+                ),
               ),
-          ],
-        ),
-        const SizedBox(height: 8),
-        _sliderRow(
-          context,
-          label: 'Brightness',
-          value: '${(_brightness * 100).round()}%',
-          onReset: _brightness == 0
-              ? null
-              : () {
-                  setState(() => _brightness = 0);
-                  _scheduleConvert();
-                },
-          slider: Slider(
-            value: _brightness,
-            min: -0.5,
-            max: 0.5,
-            divisions: 20,
-            label: '${(_brightness * 100).round()}%',
-            onChanged: (v) {
-              setState(() => _brightness = v);
-              _scheduleConvert();
-            },
-          ),
-        ),
-        _sliderRow(
-          context,
-          label: 'Contrast',
-          value: '${(_contrast * 100).round()}%',
-          onReset: _contrast == 0
-              ? null
-              : () {
-                  setState(() => _contrast = 0);
-                  _scheduleConvert();
-                },
-          slider: Slider(
-            value: _contrast,
-            min: -0.5,
-            max: 0.5,
-            divisions: 20,
-            label: '${(_contrast * 100).round()}%',
-            onChanged: (v) {
-              setState(() => _contrast = v);
-              _scheduleConvert();
-            },
-          ),
-        ),
-        _sliderRow(
-          context,
-          label: 'Saturation',
-          value: '${(_saturation * 100).round()}%',
-          onReset: _saturation == 0
-              ? null
-              : () {
-                  setState(() => _saturation = 0);
-                  _scheduleConvert();
-                },
-          slider: Slider(
-            value: _saturation,
-            min: -0.5,
-            max: 0.5,
-            divisions: 20,
-            label: '${(_saturation * 100).round()}%',
-            onChanged: (v) {
-              setState(() => _saturation = v);
-              _scheduleConvert();
-            },
+              if (_colorGradingExpanded) ...[
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(12, 0, 12, 12),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Wrap(
+                        spacing: 6,
+                        runSpacing: 6,
+                        children: [
+                          for (final preset in ColorPreset.values)
+                            ChoiceChip(
+                              label: Text(preset.label),
+                              selected: _isPresetActive(preset),
+                              onSelected: (_) => _applyColorPreset(preset),
+                            ),
+                        ],
+                      ),
+                      const SizedBox(height: 8),
+                      _sliderRow(
+                        context,
+                        label: 'Brightness',
+                        value: '${(_brightness * 100).round()}%',
+                        onReset: _brightness == 0
+                            ? null
+                            : () {
+                                setState(() => _brightness = 0);
+                                _scheduleConvert();
+                              },
+                        slider: Slider(
+                          value: _brightness,
+                          min: -0.5,
+                          max: 0.5,
+                          divisions: 20,
+                          label: '${(_brightness * 100).round()}%',
+                          onChanged: (v) {
+                            setState(() => _brightness = v);
+                            _scheduleConvert();
+                          },
+                        ),
+                      ),
+                      _sliderRow(
+                        context,
+                        label: 'Contrast',
+                        value: '${(_contrast * 100).round()}%',
+                        onReset: _contrast == 0
+                            ? null
+                            : () {
+                                setState(() => _contrast = 0);
+                                _scheduleConvert();
+                              },
+                        slider: Slider(
+                          value: _contrast,
+                          min: -0.5,
+                          max: 0.5,
+                          divisions: 20,
+                          label: '${(_contrast * 100).round()}%',
+                          onChanged: (v) {
+                            setState(() => _contrast = v);
+                            _scheduleConvert();
+                          },
+                        ),
+                      ),
+                      _sliderRow(
+                        context,
+                        label: 'Saturation',
+                        value: '${(_saturation * 100).round()}%',
+                        onReset: _saturation == 0
+                            ? null
+                            : () {
+                                setState(() => _saturation = 0);
+                                _scheduleConvert();
+                              },
+                        slider: Slider(
+                          value: _saturation,
+                          min: -0.5,
+                          max: 0.5,
+                          divisions: 20,
+                          label: '${(_saturation * 100).round()}%',
+                          onChanged: (v) {
+                            setState(() => _saturation = v);
+                            _scheduleConvert();
+                          },
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ],
           ),
         ),
 
@@ -1605,13 +1677,40 @@ class _ArtworkCreatorScreenState extends State<ArtworkCreatorScreen> {
         SwitchListTile(
           contentPadding: EdgeInsets.zero,
           title: const Text('Remove background'),
-          subtitle: const Text(
-              'Auto-detects background color and strips it to empty cells'),
           value: _removeWhiteBg,
           onChanged: (v) {
             setState(() => _removeWhiteBg = v);
             _scheduleConvert();
           },
+        ),
+        Padding(
+          padding: const EdgeInsets.only(bottom: 6),
+          child: Wrap(
+            spacing: 8,
+            runSpacing: 6,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              OutlinedButton.icon(
+                onPressed: _current == null ? null : _openManualBgRemover,
+                icon: const Icon(Icons.colorize_rounded, size: 16),
+                label: const Text('Manual Background Remover'),
+              ),
+              if (_current != null &&
+                  _current!.bytes != _current!.originalBytes) ...[
+                TextButton.icon(
+                  onPressed: () {
+                    setState(() {
+                      _current!.bytes = _current!.originalBytes;
+                    });
+                    _scheduleConvert(immediate: true);
+                  },
+                  icon: const Icon(Icons.undo_rounded, size: 14),
+                  label: const Text('Revert to original',
+                      style: TextStyle(fontSize: 11)),
+                ),
+              ],
+            ],
+          ),
         ),
         if (_removeWhiteBg)
           Container(
@@ -3225,39 +3324,102 @@ class _ArtworkCreatorScreenState extends State<ArtworkCreatorScreen> {
                     ],
                   ),
                 ),
-              Row(
-                children: [
-                  Expanded(
-                    child: FilledButton.icon(
-                      onPressed: (_queue.isEmpty || _converting || _publishing)
-                          ? null
-                          : _publishAll,
-                      icon: _publishing
-                          ? const SizedBox(
-                              width: 16,
-                              height: 16,
-                              child: CircularProgressIndicator(strokeWidth: 2),
-                            )
-                          : const Icon(Icons.cloud_upload_rounded),
-                      label: Text(
-                        _publishing
-                            ? 'Publishing…'
-                            : _queue.length > 1
-                                ? 'Publish ${_queue.length} to '
-                                    '${flavor.displayName}${_additionalTargetFlavors.isNotEmpty ? ' + ${_additionalTargetFlavors.length} apps' : ''}'
-                                : 'Publish to ${flavor.displayName}${_additionalTargetFlavors.isNotEmpty ? ' + ${_additionalTargetFlavors.length} apps' : ''}',
-                        overflow: TextOverflow.ellipsis,
+              if (_mobileTabIndex == 0) ...[
+                Row(
+                  children: [
+                    Expanded(
+                      flex: 3,
+                      child: FilledButton.icon(
+                        onPressed: () => setState(() => _mobileTabIndex = 1),
+                        icon: const Icon(Icons.arrow_forward_rounded, size: 16),
+                        label: const Text(
+                          'Next: Settings ➔',
+                          overflow: TextOverflow.ellipsis,
+                        ),
                       ),
                     ),
-                  ),
-                  const SizedBox(width: 8),
-                  IconButton.outlined(
-                    onPressed: _preview == null ? null : _exportJsonDialog,
-                    icon: const Icon(Icons.code_rounded),
-                    tooltip: 'Export JSON',
-                  ),
-                ],
-              ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      flex: 2,
+                      child: OutlinedButton(
+                        style: OutlinedButton.styleFrom(
+                          padding: const EdgeInsets.symmetric(horizontal: 4),
+                          visualDensity: VisualDensity.compact,
+                        ),
+                        onPressed: (_queue.isEmpty || _converting || _publishing)
+                            ? null
+                            : _publishAll,
+                        child: Text(
+                          'Publish to ${flavor.displayName}',
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(fontSize: 10),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ] else if (_mobileTabIndex == 1) ...[
+                Row(
+                  children: [
+                    OutlinedButton.icon(
+                      onPressed: () => setState(() => _mobileTabIndex = 0),
+                      icon: const Icon(Icons.arrow_back_rounded, size: 16),
+                      label: const Text('Back'),
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: FilledButton.icon(
+                        onPressed: () => setState(() => _mobileTabIndex = 2),
+                        icon: const Icon(Icons.arrow_forward_rounded, size: 16),
+                        label: const Text(
+                          'Next: Publish ➔',
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ] else ...[
+                Row(
+                  children: [
+                    OutlinedButton.icon(
+                      onPressed: () => setState(() => _mobileTabIndex = 1),
+                      icon: const Icon(Icons.arrow_back_rounded, size: 16),
+                      label: const Text('Back'),
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: FilledButton.icon(
+                        onPressed: (_queue.isEmpty || _converting || _publishing)
+                            ? null
+                            : _publishAll,
+                        icon: _publishing
+                            ? const SizedBox(
+                                width: 16,
+                                height: 16,
+                                child: CircularProgressIndicator(strokeWidth: 2),
+                              )
+                            : const Icon(Icons.cloud_upload_rounded),
+                        label: Text(
+                          _publishing
+                              ? 'Publishing…'
+                              : _queue.length > 1
+                                  ? 'Publish ${_queue.length} to '
+                                      '${flavor.displayName}${_additionalTargetFlavors.isNotEmpty ? ' + ${_additionalTargetFlavors.length} apps' : ''}'
+                                  : 'Publish to ${flavor.displayName}${_additionalTargetFlavors.isNotEmpty ? ' + ${_additionalTargetFlavors.length} apps' : ''}',
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    IconButton.outlined(
+                      onPressed: _preview == null ? null : _exportJsonDialog,
+                      icon: const Icon(Icons.code_rounded),
+                      tooltip: 'Export JSON',
+                    ),
+                  ],
+                ),
+              ],
             ],
           ),
         ),
@@ -3313,7 +3475,9 @@ class _ArtworkCreatorScreenState extends State<ArtworkCreatorScreen> {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   header,
-                  const SizedBox(height: 12),
+                  const SizedBox(height: 8),
+                  _buildMobileStepHeader(context),
+                  const SizedBox(height: 8),
                   SizedBox(
                     width: double.infinity,
                     child: SegmentedButton<int>(
@@ -3358,12 +3522,44 @@ class _ArtworkCreatorScreenState extends State<ArtworkCreatorScreen> {
                   _imagesSection(context),
                   const SizedBox(height: 12),
                   _previewPanel(context, isMobile: true),
+                  const SizedBox(height: 12),
+                  FilledButton.icon(
+                    onPressed: () => setState(() => _mobileTabIndex = 1),
+                    icon: const Icon(Icons.arrow_forward_rounded, size: 16),
+                    label: const Text('Next: Tune Settings ➔'),
+                  ),
                 ] else if (_mobileTabIndex == 1) ...[
                   _buildMobileTuningMiniPreview(context),
                   _conversionSection(context),
+                  const SizedBox(height: 12),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: OutlinedButton.icon(
+                          onPressed: () => setState(() => _mobileTabIndex = 0),
+                          icon: const Icon(Icons.arrow_back_rounded, size: 16),
+                          label: const Text('⬅ Back to Art'),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: FilledButton.icon(
+                          onPressed: () => setState(() => _mobileTabIndex = 2),
+                          icon: const Icon(Icons.arrow_forward_rounded, size: 16),
+                          label: const Text('Next: Catalog & Publish ➔'),
+                        ),
+                      ),
+                    ],
+                  ),
                 ] else ...[
                   _buildMobilePublishSummary(context),
                   _publishSection(context, showButtons: false),
+                  const SizedBox(height: 12),
+                  OutlinedButton.icon(
+                    onPressed: () => setState(() => _mobileTabIndex = 1),
+                    icon: const Icon(Icons.arrow_back_rounded, size: 16),
+                    label: const Text('⬅ Back to Settings'),
+                  ),
                 ],
               ],
             ),
@@ -3378,17 +3574,29 @@ class _ArtworkCreatorScreenState extends State<ArtworkCreatorScreen> {
       children: [
         header,
         const SizedBox(height: 16),
+        _buildDesktopStepper(context),
         Row(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Expanded(
               child: Column(
                 children: [
-                  _imagesSection(context),
-                  const SizedBox(height: 16),
-                  _conversionSection(context),
-                  const SizedBox(height: 16),
-                  _publishSection(context, showButtons: true),
+                  if (_desktopStepIndex == 0) ...[
+                    _imagesSection(context),
+                    _buildStep1Footer(context),
+                  ] else if (_desktopStepIndex == 1) ...[
+                    _conversionSection(context),
+                    _buildStep2Footer(context),
+                  ] else if (_desktopStepIndex == 2) ...[
+                    _publishSection(context, showButtons: true),
+                    _buildStep3Footer(context),
+                  ] else ...[
+                    _imagesSection(context),
+                    const SizedBox(height: 16),
+                    _conversionSection(context),
+                    const SizedBox(height: 16),
+                    _publishSection(context, showButtons: true),
+                  ],
                 ],
               ),
             ),
@@ -3397,6 +3605,356 @@ class _ArtworkCreatorScreenState extends State<ArtworkCreatorScreen> {
           ],
         ),
       ],
+    );
+  }
+
+  Widget _buildMobileStepHeader(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final stepSubtitle = switch (_mobileTabIndex) {
+      0 => _queue.isEmpty
+          ? 'Select image and crop'
+          : '${_queue.length} in batch • ${_preview?.colorCount ?? 0} colors',
+      1 =>
+          '${_targetDims.$1}×${_targetDims.$2} grid • ${_splitLarge ? 'Split mode' : 'Single'}',
+      _ =>
+          _nameEditor.text.isEmpty ? 'Set details & pricing' : _nameEditor.text,
+    };
+
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+      decoration: BoxDecoration(
+        color: scheme.surfaceContainerHighest.withValues(alpha: 0.5),
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(color: scheme.outlineVariant.withValues(alpha: 0.4)),
+      ),
+      child: Row(
+        children: [
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+            decoration: BoxDecoration(
+              color: scheme.primary,
+              borderRadius: BorderRadius.circular(6),
+            ),
+            child: Text(
+              'Step ${_mobileTabIndex + 1} of 3',
+              style: TextStyle(
+                fontSize: 10,
+                fontWeight: FontWeight.bold,
+                color: scheme.onPrimary,
+              ),
+            ),
+          ),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Text(
+              stepSubtitle,
+              style: TextStyle(
+                fontSize: 11,
+                fontWeight: FontWeight.w500,
+                color: scheme.onSurfaceVariant,
+              ),
+              overflow: TextOverflow.ellipsis,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildDesktopStepper(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+
+    return Container(
+      margin: const EdgeInsets.only(bottom: 16),
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+      decoration: BoxDecoration(
+        color: scheme.surface,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: scheme.outlineVariant.withValues(alpha: 0.5)),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withValues(alpha: 0.03),
+            blurRadius: 6,
+            offset: const Offset(0, 2),
+          ),
+        ],
+      ),
+      child: SingleChildScrollView(
+        scrollDirection: Axis.horizontal,
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            // Step 1: Source & Crop
+            _buildStepItem(
+              context,
+              index: 0,
+              stepNumber: '1',
+              label: 'Source',
+              title: 'Source & Crop',
+              subtitle: _queue.isEmpty
+                  ? 'No images'
+                  : '${_queue.length} in batch',
+              icon: Icons.photo_library_outlined,
+              isActive: _desktopStepIndex == 0,
+              isCompleted: _queue.isNotEmpty,
+            ),
+            _buildStepArrow(context, isCompleted: _queue.isNotEmpty),
+            // Step 2: Conversion Tuning
+            _buildStepItem(
+              context,
+              index: 1,
+              stepNumber: '2',
+              label: 'Settings',
+              title: 'Tune & Pixelate',
+              subtitle: _preview == null
+                  ? 'Pending'
+                  : '${_preview!.gridWidth}×${_preview!.gridHeight} • ${_preview!.colorMap.length} colors',
+              icon: Icons.tune_rounded,
+              isActive: _desktopStepIndex == 1,
+              isCompleted: _preview != null,
+            ),
+            _buildStepArrow(context, isCompleted: _preview != null),
+            // Step 3: Catalog & Publish
+            _buildStepItem(
+              context,
+              index: 2,
+              stepNumber: '3',
+              label: 'Publish',
+              title: 'Catalog & Publish',
+              subtitle: _nameEditor.text.isEmpty
+                  ? 'Details'
+                  : _nameEditor.text,
+              icon: Icons.cloud_upload_outlined,
+              isActive: _desktopStepIndex == 2,
+              isCompleted: false,
+            ),
+            const SizedBox(width: 16),
+            // Mode switch button: Guided vs View All
+            OutlinedButton.icon(
+              style: OutlinedButton.styleFrom(
+                visualDensity: VisualDensity.compact,
+                foregroundColor:
+                    _desktopStepIndex == 3 ? scheme.primary : scheme.outline,
+                side: BorderSide(
+                  color: _desktopStepIndex == 3
+                      ? scheme.primary
+                      : scheme.outlineVariant.withValues(alpha: 0.6),
+                ),
+                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+              ),
+              icon: Icon(
+                _desktopStepIndex == 3
+                    ? Icons.view_carousel_rounded
+                    : Icons.view_agenda_outlined,
+                size: 16,
+              ),
+              label: Text(_desktopStepIndex == 3 ? 'Guided Mode' : 'View All'),
+              onPressed: () {
+                setState(() {
+                  _desktopStepIndex = (_desktopStepIndex == 3) ? 0 : 3;
+                });
+              },
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildStepItem(
+    BuildContext context, {
+    required int index,
+    required String stepNumber,
+    required String label,
+    required String title,
+    required String subtitle,
+    required IconData icon,
+    required bool isActive,
+    required bool isCompleted,
+  }) {
+    final scheme = Theme.of(context).colorScheme;
+
+    return InkWell(
+      onTap: () => setState(() => _desktopStepIndex = index),
+      borderRadius: BorderRadius.circular(10),
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+        decoration: BoxDecoration(
+          color: isActive
+              ? scheme.primaryContainer.withValues(alpha: 0.6)
+              : Colors.transparent,
+          borderRadius: BorderRadius.circular(10),
+          border: Border.all(
+            color: isActive
+                ? scheme.primary.withValues(alpha: 0.6)
+                : Colors.transparent,
+          ),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Container(
+              width: 26,
+              height: 26,
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                color: isActive
+                    ? scheme.primary
+                    : isCompleted
+                        ? scheme.secondaryContainer
+                        : scheme.surfaceContainerHighest,
+              ),
+              child: Center(
+                child: isCompleted && !isActive
+                    ? Icon(Icons.check_rounded,
+                        size: 16, color: scheme.onSecondaryContainer)
+                    : Text(
+                        stepNumber,
+                        style: TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.bold,
+                          color: isActive
+                              ? scheme.onPrimary
+                              : scheme.onSurfaceVariant,
+                        ),
+                      ),
+              ),
+            ),
+            const SizedBox(width: 8),
+            Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(
+                  label,
+                  style: TextStyle(
+                    fontSize: 13,
+                    fontWeight: isActive ? FontWeight.bold : FontWeight.w600,
+                    color: isActive ? scheme.primary : scheme.onSurface,
+                  ),
+                ),
+                Text(
+                  subtitle,
+                  style: TextStyle(
+                    fontSize: 10,
+                    color: scheme.onSurfaceVariant,
+                  ),
+                ),
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildStepArrow(BuildContext context, {required bool isCompleted}) {
+    final scheme = Theme.of(context).colorScheme;
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 6),
+      child: Icon(
+        Icons.chevron_right_rounded,
+        size: 18,
+        color: isCompleted
+            ? scheme.primary.withValues(alpha: 0.7)
+            : scheme.outlineVariant,
+      ),
+    );
+  }
+
+  Widget _buildStep1Footer(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    return Container(
+      margin: const EdgeInsets.only(top: 14),
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+      decoration: BoxDecoration(
+        color: scheme.surfaceContainerHighest.withValues(alpha: 0.35),
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: scheme.outlineVariant.withValues(alpha: 0.4)),
+      ),
+      child: Row(
+        children: [
+          Icon(Icons.info_outline_rounded, size: 16, color: scheme.primary),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Text(
+              _queue.isEmpty
+                  ? 'Step 1: Choose image(s) to convert to pixel art'
+                  : 'Image loaded • Ready to configure grid & tuning',
+              style: TextStyle(fontSize: 12, color: scheme.onSurfaceVariant),
+            ),
+          ),
+          FilledButton.icon(
+            onPressed: _queue.isEmpty
+                ? null
+                : () => setState(() => _desktopStepIndex = 1),
+            icon: const Icon(Icons.arrow_forward_rounded, size: 16),
+            label: const Text('Next: Tune Settings ➔'),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildStep2Footer(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    return Container(
+      margin: const EdgeInsets.only(top: 14),
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+      decoration: BoxDecoration(
+        color: scheme.surfaceContainerHighest.withValues(alpha: 0.35),
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: scheme.outlineVariant.withValues(alpha: 0.4)),
+      ),
+      child: Row(
+        children: [
+          OutlinedButton.icon(
+            onPressed: () => setState(() => _desktopStepIndex = 0),
+            icon: const Icon(Icons.arrow_back_rounded, size: 16),
+            label: const Text('⬅ Back to Source'),
+          ),
+          const Spacer(),
+          FilledButton.icon(
+            onPressed: () => setState(() => _desktopStepIndex = 2),
+            icon: const Icon(Icons.arrow_forward_rounded, size: 16),
+            label: const Text('Next: Catalog & Publish ➔'),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildStep3Footer(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    return Container(
+      margin: const EdgeInsets.only(top: 14),
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+      decoration: BoxDecoration(
+        color: scheme.surfaceContainerHighest.withValues(alpha: 0.35),
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: scheme.outlineVariant.withValues(alpha: 0.4)),
+      ),
+      child: Row(
+        children: [
+          OutlinedButton.icon(
+            onPressed: () => setState(() => _desktopStepIndex = 1),
+            icon: const Icon(Icons.arrow_back_rounded, size: 16),
+            label: const Text('⬅ Back to Settings'),
+          ),
+          const Spacer(),
+          Flexible(
+            child: Text(
+              'Final Step: Verify playability and publish',
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                fontSize: 12,
+                fontWeight: FontWeight.w600,
+                color: scheme.primary,
+              ),
+            ),
+          ),
+        ],
+      ),
     );
   }
 }

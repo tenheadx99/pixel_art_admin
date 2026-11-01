@@ -58,7 +58,7 @@ Future<void> _pumpCreatorAndPick(WidgetTester tester, Flavor flavor) async {
         ChangeNotifierProvider(create: (_) => AdminState()..flavor = flavor),
       ],
       child: const MaterialApp(
-        home: Scaffold(body: ArtworkCreatorScreen()),
+        home: Scaffold(body: ArtworkCreatorScreen(initialStep: 3)),
       ),
     ),
   );

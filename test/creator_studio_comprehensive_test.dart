@@ -89,6 +89,7 @@ Future<FakeCatalogService> _pumpCreatorScreen(
   List<PlatformFile>? initialFiles,
   Flavor? flavor,
   Size physicalSize = const Size(1600, 2400),
+  int initialStep = 3,
 }) async {
   tester.view.physicalSize = physicalSize;
   tester.view.devicePixelRatio = 1.0;
@@ -114,8 +115,8 @@ Future<FakeCatalogService> _pumpCreatorScreen(
         ChangeNotifierProvider(create: (_) => AdminState()..flavor = testFlavor),
         Provider<CatalogService>.value(value: fakeCatalog),
       ],
-      child: const MaterialApp(
-        home: Scaffold(body: ArtworkCreatorScreen()),
+      child: MaterialApp(
+        home: Scaffold(body: ArtworkCreatorScreen(initialStep: initialStep)),
       ),
     ),
   );
@@ -169,12 +170,7 @@ void main() {
       await _pumpCreatorScreen(tester);
 
       // Toggle split mode on
-      final splitSwitch = find.byWidgetPredicate(
-        (w) =>
-            w is SwitchListTile &&
-            w.title is Text &&
-            ((w.title as Text).data ?? '').startsWith('Large artwork'),
-      );
+      final splitSwitch = find.widgetWithText(SwitchListTile, 'Enable Split Mode');
       expect(splitSwitch, findsOneWidget);
       await tester.tap(splitSwitch);
       await tester.pump();

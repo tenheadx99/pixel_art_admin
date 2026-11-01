@@ -112,7 +112,7 @@ void main() {
             Provider<CatalogService>.value(value: fakeCatalog),
           ],
           child: const MaterialApp(
-            home: Scaffold(body: ArtworkCreatorScreen()),
+            home: Scaffold(body: ArtworkCreatorScreen(initialStep: 3)),
           ),
         ),
       );
@@ -123,8 +123,11 @@ void main() {
       await tester.pump(const Duration(milliseconds: 30));
       await tester.pumpAndSettle();
 
-      // Check preset chips exist
+      // Check preset chips exist (expandable section, default hidden)
       expect(find.text('Color grading preset'), findsOneWidget);
+      await tester.tap(find.text('Color grading preset'));
+      await tester.pumpAndSettle();
+
       expect(find.widgetWithText(ChoiceChip, 'Original'), findsOneWidget);
       expect(find.widgetWithText(ChoiceChip, 'Vibrant'), findsOneWidget);
       expect(find.widgetWithText(ChoiceChip, 'Pastel'), findsOneWidget);
@@ -178,7 +181,7 @@ void main() {
             Provider<CatalogService>.value(value: fakeCatalog),
           ],
           child: const MaterialApp(
-            home: Scaffold(body: ArtworkCreatorScreen()),
+            home: Scaffold(body: ArtworkCreatorScreen(initialStep: 3)),
           ),
         ),
       );
