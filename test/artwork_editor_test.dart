@@ -227,4 +227,126 @@ void main() {
 
     expect(picked, const Color(0xFFFF8800));
   });
+
+  testWidgets('mobile layout anchors sticky canvas and toggles collapse/expand cleanly', (tester) async {
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+
+    final navKey = GlobalKey<NavigatorState>();
+    final art = _art();
+    await tester.pumpWidget(
+      MaterialApp(navigatorKey: navKey, home: const Scaffold()),
+    );
+    navKey.currentState!.push(
+      MaterialPageRoute<bool>(
+        builder: (_) => ArtworkEditorScreen(
+          entry: CatalogEntry(
+            art: art,
+            isBundled: false,
+            remote: RemoteArtwork(art: art),
+          ),
+          flavorId: 'pixely',
+          gemStyle: false,
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    // Verify sticky canvas appears
+    expect(find.text('Canvas (4×4)'), findsOneWidget);
+    expect(find.byTooltip('Collapse Canvas'), findsOneWidget);
+
+    // Tap collapse canvas
+    await tester.tap(find.byTooltip('Collapse Canvas'));
+    await tester.pumpAndSettle();
+
+    // Collapsed header appears
+    expect(find.byTooltip('Expand Canvas'), findsOneWidget);
+    expect(find.text('4×4 • 3 colors'), findsOneWidget);
+
+    // Tap expand canvas
+    await tester.tap(find.byTooltip('Expand Canvas'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Canvas (4×4)'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('narrow mobile screen (360x780) renders editor without overflow', (tester) async {
+    tester.view.physicalSize = const Size(360, 780);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+
+    final navKey = GlobalKey<NavigatorState>();
+    final art = _art();
+    await tester.pumpWidget(
+      MaterialApp(navigatorKey: navKey, home: const Scaffold()),
+    );
+    navKey.currentState!.push(
+      MaterialPageRoute<bool>(
+        builder: (_) => ArtworkEditorScreen(
+          entry: CatalogEntry(
+            art: art,
+            isBundled: false,
+            remote: RemoteArtwork(art: art),
+          ),
+          flavorId: 'pixely',
+          gemStyle: false,
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('Canvas (4×4)'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('mobile layout dock displays status pill and updates on dirty edit', (tester) async {
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+
+    final navKey = GlobalKey<NavigatorState>();
+    final art = _art();
+    await tester.pumpWidget(
+      MaterialApp(navigatorKey: navKey, home: const Scaffold()),
+    );
+    navKey.currentState!.push(
+      MaterialPageRoute<bool>(
+        builder: (_) => ArtworkEditorScreen(
+          entry: CatalogEntry(
+            art: art,
+            isBundled: false,
+            remote: RemoteArtwork(art: art),
+          ),
+          flavorId: 'pixely',
+          gemStyle: false,
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    // Bottom dock displays 'No changes' initially
+    expect(find.text('No changes'), findsOneWidget);
+    expect(find.text('3 colors'), findsOneWidget);
+
+    // Tap color swatch to select, then remove it
+    await tester.tap(find.byTooltip('Color 2 — 4 cells'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Remove'));
+    await tester.pumpAndSettle();
+
+    // Bottom dock now displays 'Unsaved edits' and updated palette count
+    expect(find.text('Unsaved edits'), findsOneWidget);
+    expect(find.text('2 colors'), findsOneWidget);
+
+    // Double tap canvas triggers zoom
+    await tester.tap(find.byType(InteractiveViewer));
+    await tester.pump(const Duration(milliseconds: 50));
+    await tester.tap(find.byType(InteractiveViewer));
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+  });
 }
+

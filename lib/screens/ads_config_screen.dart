@@ -23,6 +23,8 @@ class _AdsConfigScreenState extends State<AdsConfigScreen> {
   bool _loading = true;
   bool _saving = false;
   bool _isDirty = false;
+  bool _isEditMode = false;
+  AdsConfig? _originalConfig;
 
   bool? _showAds;
   final _banner = TextEditingController();
@@ -81,6 +83,8 @@ class _AdsConfigScreenState extends State<AdsConfigScreen> {
     final config = await context.read<ConfigService>().loadAds(_flavorId);
     if (!mounted) return;
     setState(() {
+      _originalConfig = config;
+      _isEditMode = false;
       _showAds = config.showAds;
       _banner.text = config.bannerAdUnitId ?? '';
       _interstitial.text = config.interstitialAdUnitId ?? '';
@@ -100,6 +104,7 @@ class _AdsConfigScreenState extends State<AdsConfigScreen> {
 
   void _fillGoogleTestIds() {
     setState(() {
+      _isEditMode = true;
       _banner.text = 'ca-app-pub-3940256099942544/6300978111';
       _interstitial.text = 'ca-app-pub-3940256099942544/1033173712';
       _rewarded.text = 'ca-app-pub-3940256099942544/5224354917';
@@ -119,6 +124,7 @@ class _AdsConfigScreenState extends State<AdsConfigScreen> {
   void _fillFlavorProductionIds() {
     final d = AdsConfig.defaultsForFlavor(_flavorId);
     setState(() {
+      _isEditMode = true;
       _banner.text = d.bannerAdUnitId ?? '';
       _interstitial.text = d.interstitialAdUnitId ?? '';
       _rewarded.text = d.rewardedAdUnitId ?? '';
@@ -192,6 +198,7 @@ class _AdsConfigScreenState extends State<AdsConfigScreen> {
       _interstitialMinSession.text =
           sourceConfig.interstitialMinSessionS?.toString() ?? '';
       _appOpenCooldown.text = sourceConfig.appOpenCooldownS?.toString() ?? '';
+      _isEditMode = true;
       _isDirty = true;
     });
 
@@ -589,8 +596,127 @@ class _AdsConfigScreenState extends State<AdsConfigScreen> {
     );
   }
 
+  void _copyField(String label, String value) {
+    if (value.trim().isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('$label is empty. Tap "Unlock to Edit" to configure it.'),
+          duration: const Duration(seconds: 2),
+        ),
+      );
+      return;
+    }
+    Clipboard.setData(ClipboardData(text: value.trim()));
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Row(
+          children: [
+            const Icon(Icons.copy_rounded, color: Colors.white, size: 16),
+            const SizedBox(width: 8),
+            Expanded(child: Text('Copied $label: ${value.trim()}')),
+          ],
+        ),
+        duration: const Duration(seconds: 2),
+      ),
+    );
+  }
+
+  Future<bool> _showSaveDiffDialog(
+    BuildContext context,
+    List<({String name, String oldValue, String newValue})> diffs,
+  ) async {
+    final result = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Row(
+          children: [
+            Icon(Icons.shield_outlined, color: Colors.amber),
+            SizedBox(width: 8),
+            Text('Confirm Ads Config Changes'),
+          ],
+        ),
+        content: SizedBox(
+          width: 500,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                'Please review the ${diffs.length} change(s) before saving to Firestore & Remote Config:',
+                style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 13),
+              ),
+              const SizedBox(height: 12),
+              ConstrainedBox(
+                constraints: const BoxConstraints(maxHeight: 280),
+                child: ListView.separated(
+                  shrinkWrap: true,
+                  itemCount: diffs.length,
+                  separatorBuilder: (_, __) => const Divider(height: 12),
+                  itemBuilder: (_, i) {
+                    final d = diffs[i];
+                    return Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(d.name,
+                            style: const TextStyle(
+                                fontWeight: FontWeight.bold, fontSize: 12)),
+                        const SizedBox(height: 2),
+                        Row(
+                          children: [
+                            Expanded(
+                              child: Text(
+                                'Old: ${d.oldValue.isEmpty ? "(empty)" : d.oldValue}',
+                                style: TextStyle(
+                                    color: Colors.red.shade700,
+                                    fontSize: 11,
+                                    fontFamily: 'monospace'),
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                            ),
+                            const Padding(
+                              padding: EdgeInsets.symmetric(horizontal: 6),
+                              child: Icon(Icons.arrow_forward_rounded,
+                                  size: 12, color: Colors.grey),
+                            ),
+                            Expanded(
+                              child: Text(
+                                'New: ${d.newValue.isEmpty ? "(empty)" : d.newValue}',
+                                style: TextStyle(
+                                    color: Colors.green.shade700,
+                                    fontSize: 11,
+                                    fontFamily: 'monospace'),
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ],
+                    );
+                  },
+                ),
+              ),
+            ],
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('Cancel / Revert'),
+          ),
+          FilledButton.icon(
+            onPressed: () => Navigator.pop(ctx, true),
+            icon: const Icon(Icons.check_rounded, size: 16),
+            label: const Text('Confirm & Save'),
+          ),
+        ],
+      ),
+    );
+    return result ?? false;
+  }
+
   Future<void> _save() async {
-    setState(() => _saving = true);
     final config = AdsConfig(
       showAds: _showAds,
       bannerAdUnitId: _banner.text.trim().isEmpty ? null : _banner.text.trim(),
@@ -609,10 +735,60 @@ class _AdsConfigScreenState extends State<AdsConfigScreen> {
       interstitialMinSessionS: int.tryParse(_interstitialMinSession.text),
       appOpenCooldownS: int.tryParse(_appOpenCooldown.text),
     );
+
+    final diffs = <({String name, String oldValue, String newValue})>[];
+    if (_originalConfig != null) {
+      void check(String name, String? oldVal, String? newVal) {
+        final o = (oldVal ?? '').trim();
+        final n = (newVal ?? '').trim();
+        if (o != n) {
+          diffs.add((name: name, oldValue: o, newValue: n));
+        }
+      }
+
+      check('Global Ads Delivery', _originalConfig!.showAds?.toString(),
+          config.showAds?.toString());
+      check('Banner Ad Unit ID', _originalConfig!.bannerAdUnitId,
+          config.bannerAdUnitId);
+      check('Interstitial Ad Unit ID', _originalConfig!.interstitialAdUnitId,
+          config.interstitialAdUnitId);
+      check('Rewarded Ad Unit ID', _originalConfig!.rewardedAdUnitId,
+          config.rewardedAdUnitId);
+      check('Rewarded Interstitial Ad Unit ID',
+          _originalConfig!.rewardedInterstitialAdUnitId,
+          config.rewardedInterstitialAdUnitId);
+      check('Native Ad Unit ID', _originalConfig!.nativeAdUnitId,
+          config.nativeAdUnitId);
+      check('App Open Ad Unit ID', _originalConfig!.appOpenAdUnitId,
+          config.appOpenAdUnitId);
+      check(
+          'Interstitial Cooldown (sec)',
+          _originalConfig!.interstitialCooldownS?.toString(),
+          config.interstitialCooldownS?.toString());
+      check(
+          'Interstitial Min Session (sec)',
+          _originalConfig!.interstitialMinSessionS?.toString(),
+          config.interstitialMinSessionS?.toString());
+      check(
+          'App Open Cooldown (sec)',
+          _originalConfig!.appOpenCooldownS?.toString(),
+          config.appOpenCooldownS?.toString());
+    }
+
+    if (diffs.isNotEmpty) {
+      final confirmed = await _showSaveDiffDialog(context, diffs);
+      if (!confirmed) return;
+    }
+
+    setState(() => _saving = true);
     try {
       await context.read<ConfigService>().saveAds(_flavorId, config);
       if (mounted) {
-        setState(() => _isDirty = false);
+        setState(() {
+          _originalConfig = config;
+          _isEditMode = false;
+          _isDirty = false;
+        });
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             content: const Row(
@@ -649,16 +825,20 @@ class _AdsConfigScreenState extends State<AdsConfigScreen> {
 
     final isMobile = MediaQuery.of(context).size.width < 700;
 
-    return Stack(
-      children: [
-        ListView(
-          padding: EdgeInsets.fromLTRB(
-            isMobile ? 16 : 24,
-            isMobile ? 16 : 24,
-            isMobile ? 16 : 24,
-            _isDirty ? (isMobile ? 130 : 100) : 32,
-          ),
-          children: [
+    return GestureDetector(
+      behavior: HitTestBehavior.translucent,
+      onTap: () => FocusScope.of(context).unfocus(),
+      child: Stack(
+        children: [
+          ListView(
+            keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+            padding: EdgeInsets.fromLTRB(
+              isMobile ? 16 : 24,
+              isMobile ? 16 : 24,
+              isMobile ? 16 : 24,
+              _isDirty ? (isMobile ? 130 : 100) : 32,
+            ),
+            children: [
             // Top Executive Header Card
             Container(
               padding: EdgeInsets.all(isMobile ? 16 : 20),
@@ -868,6 +1048,34 @@ class _AdsConfigScreenState extends State<AdsConfigScreen> {
                     spacing: 8,
                     runSpacing: 8,
                     children: [
+                      FilledButton.tonalIcon(
+                        style: FilledButton.styleFrom(
+                          visualDensity: VisualDensity.compact,
+                          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                          backgroundColor: _isEditMode
+                              ? Colors.amber.shade700
+                              : Colors.teal.withValues(alpha: 0.15),
+                          foregroundColor:
+                              _isEditMode ? Colors.white : Colors.teal.shade800,
+                        ),
+                        onPressed: () {
+                          setState(() {
+                            _isEditMode = !_isEditMode;
+                            if (!_isEditMode) FocusScope.of(context).unfocus();
+                          });
+                        },
+                        icon: Icon(
+                          _isEditMode
+                              ? Icons.lock_open_rounded
+                              : Icons.lock_rounded,
+                          size: 15,
+                        ),
+                        label: Text(
+                          _isEditMode ? 'Edit Mode ON' : 'Unlock to Edit',
+                          style: const TextStyle(
+                              fontSize: 12, fontWeight: FontWeight.bold),
+                        ),
+                      ),
                       OutlinedButton.icon(
                         style: OutlinedButton.styleFrom(
                           visualDensity: VisualDensity.compact,
@@ -1065,8 +1273,9 @@ class _AdsConfigScreenState extends State<AdsConfigScreen> {
             ),
           ),
       ],
-    );
-  }
+    ),
+  );
+}
 
   Widget _buildMasterSwitchCard(BuildContext context, Flavor flavor) {
     final statusColor = _showAds == null
@@ -1134,12 +1343,14 @@ class _AdsConfigScreenState extends State<AdsConfigScreen> {
                 style: const TextStyle(fontSize: 12),
               ),
               value: _showAds ?? false,
-              onChanged: (v) {
-                setState(() {
-                  _showAds = v;
-                  _isDirty = true;
-                });
-              },
+              onChanged: _isEditMode
+                  ? (v) {
+                      setState(() {
+                        _showAds = v;
+                        _isDirty = true;
+                      });
+                    }
+                  : null,
             ),
             if (_showAds != null)
               Padding(
@@ -1150,12 +1361,14 @@ class _AdsConfigScreenState extends State<AdsConfigScreen> {
                     style: TextButton.styleFrom(
                       visualDensity: VisualDensity.compact,
                     ),
-                    onPressed: () {
-                      setState(() {
-                        _showAds = null;
-                        _isDirty = true;
-                      });
-                    },
+                    onPressed: _isEditMode
+                        ? () {
+                            setState(() {
+                              _showAds = null;
+                              _isDirty = true;
+                            });
+                          }
+                        : null,
                     icon: const Icon(Icons.undo_rounded, size: 14),
                     label: const Text('Reset to Remote Config default'),
                   ),
@@ -1421,6 +1634,8 @@ class _AdsConfigScreenState extends State<AdsConfigScreen> {
           const SizedBox(height: 6),
           TextField(
             controller: controller,
+            readOnly: !_isEditMode,
+            onTap: !_isEditMode ? () => _copyField(label, text) : null,
             style: const TextStyle(fontFamily: 'monospace', fontSize: 13),
             decoration: InputDecoration(
               hintText: hint,
@@ -1437,16 +1652,24 @@ class _AdsConfigScreenState extends State<AdsConfigScreen> {
                     ? Colors.grey
                     : (_adMobRegex.hasMatch(text) ? Colors.green : Colors.amber),
               ),
-              suffixIcon: text.isEmpty
-                  ? null
-                  : IconButton(
-                      tooltip: 'Clear override',
-                      icon: const Icon(Icons.backspace_outlined, size: 16),
-                      onPressed: () {
-                        controller.clear();
-                        _markDirty();
-                      },
-                    ),
+              suffixIcon: !_isEditMode
+                  ? (text.isEmpty
+                      ? null
+                      : IconButton(
+                          tooltip: 'Copy ID',
+                          icon: const Icon(Icons.copy_rounded, size: 16),
+                          onPressed: () => _copyField(label, text),
+                        ))
+                  : (text.isEmpty
+                      ? null
+                      : IconButton(
+                          tooltip: 'Clear override',
+                          icon: const Icon(Icons.backspace_outlined, size: 16),
+                          onPressed: () {
+                            controller.clear();
+                            _markDirty();
+                          },
+                        )),
             ),
           ),
         ],
@@ -1481,21 +1704,34 @@ class _AdsConfigScreenState extends State<AdsConfigScreen> {
         const SizedBox(height: 6),
         TextField(
           controller: controller,
+          readOnly: !_isEditMode,
+          onTap: !_isEditMode
+              ? () => _copyField(label, controller.text)
+              : null,
           keyboardType: TextInputType.number,
           decoration: InputDecoration(
             hintText: hint,
             suffixText: 'sec',
             isDense: true,
-            suffixIcon: controller.text.isEmpty
-                ? null
-                : IconButton(
-                    tooltip: 'Clear',
-                    icon: const Icon(Icons.close_rounded, size: 16),
-                    onPressed: () {
-                      controller.clear();
-                      _markDirty();
-                    },
-                  ),
+            suffixIcon: !_isEditMode
+                ? (controller.text.isEmpty
+                    ? null
+                    : IconButton(
+                        tooltip: 'Copy value',
+                        icon: const Icon(Icons.copy_rounded, size: 16),
+                        onPressed: () =>
+                            _copyField(label, controller.text),
+                      ))
+                : (controller.text.isEmpty
+                    ? null
+                    : IconButton(
+                        tooltip: 'Clear',
+                        icon: const Icon(Icons.close_rounded, size: 16),
+                        onPressed: () {
+                          controller.clear();
+                          _markDirty();
+                        },
+                      )),
           ),
         ),
         const SizedBox(height: 6),
@@ -1509,10 +1745,20 @@ class _AdsConfigScreenState extends State<AdsConfigScreen> {
             for (final p in presets)
               InkWell(
                 borderRadius: BorderRadius.circular(4),
-                onTap: () {
-                  controller.text = '$p';
-                  _markDirty();
-                },
+                onTap: _isEditMode
+                    ? () {
+                        controller.text = '$p';
+                        _markDirty();
+                      }
+                    : () {
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          const SnackBar(
+                            content: Text(
+                                'Tap "Unlock to Edit" above to apply presets.'),
+                            duration: Duration(seconds: 1),
+                          ),
+                        );
+                      },
                 child: Container(
                   padding:
                       const EdgeInsets.symmetric(horizontal: 6, vertical: 2),

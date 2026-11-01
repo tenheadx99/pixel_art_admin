@@ -63,6 +63,15 @@ class _ArtworkEditorScreenState extends State<ArtworkEditorScreen> {
   /// Hold-to-compare: paints the original art instead of the edited one.
   bool _showOriginal = false;
 
+  /// When true, filters palette swatches to low usage (< 1% or <= 2 cells).
+  bool _filterLowUsage = false;
+
+  /// Swatch compact density mode.
+  bool _compactSwatches = false;
+
+  /// Whether the sticky canvas is collapsed on mobile.
+  bool _canvasCollapsed = false;
+
   bool _saving = false;
   late final TextEditingController _name =
       TextEditingController(text: _original.name);
@@ -642,6 +651,207 @@ class _ArtworkEditorScreenState extends State<ArtworkEditorScreen> {
     );
   }
 
+  Widget _mobileStickyCanvas(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final shown = _showOriginal ? _original : _art;
+
+    if (_canvasCollapsed) {
+      return Container(
+        margin: const EdgeInsets.fromLTRB(16, 8, 16, 4),
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+        decoration: BoxDecoration(
+          color: scheme.surfaceContainerHighest.withValues(alpha: 0.6),
+          borderRadius: BorderRadius.circular(12),
+          border: Border.all(color: scheme.outlineVariant.withValues(alpha: 0.6)),
+        ),
+        child: Row(
+          children: [
+            Icon(Icons.image_outlined, size: 18, color: scheme.primary),
+            const SizedBox(width: 8),
+            Expanded(
+              child: Text(
+                '${shown.gridWidth}×${shown.gridHeight} • ${_art.colorMap.length} colors',
+                style: Theme.of(context).textTheme.labelMedium?.copyWith(
+                      fontWeight: FontWeight.w600,
+                    ),
+              ),
+            ),
+            if (_gridDirty)
+              GestureDetector(
+                onTapDown: (_) => setState(() => _showOriginal = true),
+                onTapUp: (_) => setState(() => _showOriginal = false),
+                onTapCancel: () => setState(() => _showOriginal = false),
+                child: Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                  margin: const EdgeInsets.only(right: 6),
+                  decoration: BoxDecoration(
+                    color: scheme.primaryContainer,
+                    borderRadius: BorderRadius.circular(999),
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(Icons.compare_rounded,
+                          size: 12, color: scheme.onPrimaryContainer),
+                      const SizedBox(width: 4),
+                      Text('Hold Ref',
+                          style: TextStyle(
+                              fontSize: 11,
+                              fontWeight: FontWeight.w600,
+                              color: scheme.onPrimaryContainer)),
+                    ],
+                  ),
+                ),
+              ),
+            IconButton(
+              tooltip: 'Expand Canvas',
+              icon: const Icon(Icons.expand_more_rounded, size: 20),
+              visualDensity: VisualDensity.compact,
+              padding: EdgeInsets.zero,
+              constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
+              onPressed: () => setState(() => _canvasCollapsed = false),
+            ),
+          ],
+        ),
+      );
+    }
+
+    return Container(
+      margin: const EdgeInsets.fromLTRB(16, 8, 16, 4),
+      decoration: BoxDecoration(
+        color: scheme.surface,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: scheme.outlineVariant),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withValues(alpha: 0.05),
+            blurRadius: 6,
+            offset: const Offset(0, 2),
+          ),
+        ],
+      ),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(12, 4, 6, 2),
+            child: Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    _showOriginal
+                        ? 'Original'
+                        : 'Canvas (${shown.gridWidth}×${shown.gridHeight})',
+                    style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                          fontWeight: FontWeight.w700,
+                        ),
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ),
+                if (_gridDirty)
+                  GestureDetector(
+                    onTapDown: (_) => setState(() => _showOriginal = true),
+                    onTapUp: (_) => setState(() => _showOriginal = false),
+                    onTapCancel: () => setState(() => _showOriginal = false),
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                      margin: const EdgeInsets.only(right: 4),
+                      decoration: BoxDecoration(
+                        color: scheme.primaryContainer,
+                        borderRadius: BorderRadius.circular(999),
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(Icons.compare_rounded,
+                              size: 12, color: scheme.onPrimaryContainer),
+                          const SizedBox(width: 4),
+                          Text(
+                            'Hold Ref',
+                            style: TextStyle(
+                              fontSize: 10,
+                              fontWeight: FontWeight.w600,
+                              color: scheme.onPrimaryContainer,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                IconButton(
+                  tooltip: 'Reset Zoom & Pan',
+                  icon: const Icon(Icons.center_focus_strong_rounded, size: 18),
+                  visualDensity: VisualDensity.compact,
+                  padding: EdgeInsets.zero,
+                  constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
+                  onPressed: () => _transformation.value = Matrix4.identity(),
+                ),
+                IconButton(
+                  tooltip: 'Collapse Canvas',
+                  icon: const Icon(Icons.expand_less_rounded, size: 20),
+                  visualDensity: VisualDensity.compact,
+                  padding: EdgeInsets.zero,
+                  constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
+                  onPressed: () => setState(() => _canvasCollapsed = true),
+                ),
+              ],
+            ),
+          ),
+          Container(
+            height: 210,
+            width: double.infinity,
+            margin: const EdgeInsets.fromLTRB(8, 0, 8, 8),
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(10),
+              border: Border.all(
+                  color: scheme.outlineVariant.withValues(alpha: 0.5)),
+            ),
+            child: ClipRRect(
+              borderRadius: BorderRadius.circular(10),
+              child: Stack(
+                fit: StackFit.expand,
+                children: [
+                  const CustomPaint(painter: CheckerboardPainter()),
+                  InteractiveViewer(
+                    transformationController: _transformation,
+                    minScale: 0.8,
+                    maxScale: 8.0,
+                    child: GestureDetector(
+                      behavior: HitTestBehavior.translucent,
+                      onDoubleTap: () {
+                        if (_transformation.value.isIdentity()) {
+                          _transformation.value =
+                              Matrix4.identity()..scale(2.5, 2.5);
+                        } else {
+                          _transformation.value = Matrix4.identity();
+                        }
+                      },
+                      child: Center(
+                        child: RepaintBoundary(
+                          child: AspectRatio(
+                            aspectRatio: shown.gridWidth / shown.gridHeight,
+                            child: CustomPaint(
+                              painter: HighlightedArtPreviewPainter(
+                                art: shown,
+                                gemStyle: widget.gemStyle,
+                                highlightedColor:
+                                    _showOriginal ? null : _selected,
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
   Widget _canvasCard(BuildContext context, {required bool isMobile}) {
     final scheme = Theme.of(context).colorScheme;
     final shown = _showOriginal ? _original : _art;
@@ -756,6 +966,14 @@ class _ArtworkEditorScreenState extends State<ArtworkEditorScreen> {
     final scheme = Theme.of(context).colorScheme;
     final counts = _counts;
     final numbers = _paletteNumbers;
+    final isMobile = MediaQuery.of(context).size.width < 768;
+
+    final lowThreshold = math.max(2, (_art.fillableCells * 0.01).round());
+    final lowCountNumbers =
+        numbers.where((n) => (counts[n] ?? 0) <= lowThreshold).toList();
+    final displayedNumbers = _filterLowUsage
+        ? (lowCountNumbers.isNotEmpty ? lowCountNumbers : numbers)
+        : numbers;
 
     final String hint;
     if (_mergeMode && _selected != null) {
@@ -794,13 +1012,52 @@ class _ArtworkEditorScreenState extends State<ArtworkEditorScreen> {
         ),
         const SizedBox(height: 10),
         Wrap(
-          spacing: 6,
+          spacing: 8,
           runSpacing: 6,
           children: [
-            for (final number in numbers)
-              _swatch(context, number, counts[number] ?? 0),
+            FilterChip(
+              visualDensity: VisualDensity.compact,
+              label: Text('All (${numbers.length})'),
+              selected: !_filterLowUsage,
+              onSelected: (_) => setState(() => _filterLowUsage = false),
+            ),
+            FilterChip(
+              visualDensity: VisualDensity.compact,
+              avatar: const Icon(Icons.filter_alt_outlined, size: 14),
+              label: Text(
+                  'Low usage (<1%) ${lowCountNumbers.isNotEmpty ? "(${lowCountNumbers.length})" : ""}'),
+              selected: _filterLowUsage,
+              onSelected: (selected) =>
+                  setState(() => _filterLowUsage = selected),
+            ),
           ],
         ),
+        const SizedBox(height: 8),
+        numbers.length > 20
+            ? ConstrainedBox(
+                constraints: BoxConstraints(maxHeight: isMobile ? 260 : 360),
+                child: Scrollbar(
+                  thumbVisibility: numbers.length > 24,
+                  child: SingleChildScrollView(
+                    child: Wrap(
+                      spacing: 6,
+                      runSpacing: 6,
+                      children: [
+                        for (final number in displayedNumbers)
+                          _swatch(context, number, counts[number] ?? 0),
+                      ],
+                    ),
+                  ),
+                ),
+              )
+            : Wrap(
+                spacing: 6,
+                runSpacing: 6,
+                children: [
+                  for (final number in displayedNumbers)
+                    _swatch(context, number, counts[number] ?? 0),
+                ],
+              ),
         const SizedBox(height: 14),
         Wrap(
           spacing: 8,
@@ -1031,6 +1288,92 @@ class _ArtworkEditorScreenState extends State<ArtworkEditorScreen> {
     return expanded ? SizedBox(width: double.infinity, child: button) : button;
   }
 
+  Widget _mobileBottomDock(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final blocked = _art.fillableCells == 0;
+
+    return Material(
+      elevation: 8,
+      color: scheme.surface,
+      child: SafeArea(
+        top: false,
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(16, 8, 16, 10),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Padding(
+                padding: const EdgeInsets.only(bottom: 6),
+                child: Row(
+                  children: [
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 8, vertical: 3),
+                      decoration: BoxDecoration(
+                        color: blocked
+                            ? scheme.errorContainer
+                            : _dirty
+                                ? scheme.tertiaryContainer
+                                : scheme.surfaceContainerHighest,
+                        borderRadius: BorderRadius.circular(999),
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(
+                            blocked
+                                ? Icons.error_outline_rounded
+                                : _dirty
+                                    ? Icons.edit_note_rounded
+                                    : Icons.check_circle_outline_rounded,
+                            size: 13,
+                            color: blocked
+                                ? scheme.onErrorContainer
+                                : _dirty
+                                    ? scheme.onTertiaryContainer
+                                    : scheme.primary,
+                          ),
+                          const SizedBox(width: 4),
+                          Text(
+                            blocked
+                                ? 'Grid is empty'
+                                : _dirty
+                                    ? 'Unsaved edits'
+                                    : 'No changes',
+                            style: TextStyle(
+                              fontSize: 11,
+                              fontWeight: FontWeight.w600,
+                              color: blocked
+                                  ? scheme.onErrorContainer
+                                  : _dirty
+                                      ? scheme.onTertiaryContainer
+                                      : scheme.onSurfaceVariant,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    const Spacer(),
+                    Text(
+                      '${_art.colorMap.length} colors',
+                      style: TextStyle(
+                        fontSize: 11,
+                        fontWeight: FontWeight.w500,
+                        color: scheme.outline,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              _saveButton(context, expanded: true),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final isMobile = MediaQuery.of(context).size.width < 768;
@@ -1094,31 +1437,19 @@ class _ArtworkEditorScreenState extends State<ArtworkEditorScreen> {
         body: isMobile
             ? Column(
                 children: [
+                  if (banner != null)
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
+                      child: banner,
+                    ),
+                  _mobileStickyCanvas(context),
                   Expanded(
                     child: ListView(
-                      padding: const EdgeInsets.fromLTRB(16, 16, 16, 24),
-                      children: [
-                        if (banner != null) ...[
-                          banner,
-                          const SizedBox(height: 12),
-                        ],
-                        _canvasCard(context, isMobile: true),
-                        const SizedBox(height: 12),
-                        ...sideSections,
-                      ],
+                      padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
+                      children: sideSections,
                     ),
                   ),
-                  Material(
-                    elevation: 8,
-                    color: Theme.of(context).colorScheme.surface,
-                    child: SafeArea(
-                      top: false,
-                      child: Padding(
-                        padding: const EdgeInsets.fromLTRB(16, 10, 16, 10),
-                        child: _saveButton(context, expanded: true),
-                      ),
-                    ),
-                  ),
+                  _mobileBottomDock(context),
                 ],
               )
             : ListView(

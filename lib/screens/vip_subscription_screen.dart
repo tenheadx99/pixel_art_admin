@@ -19,6 +19,8 @@ class _VipSubscriptionScreenState extends State<VipSubscriptionScreen>
     with SingleTickerProviderStateMixin {
   bool _loading = true;
   bool _saving = false;
+  bool _isEditMode = false;
+  PaywallConfig? _originalPaywall;
   late TabController _tabController;
 
   // Controllers
@@ -134,13 +136,135 @@ class _VipSubscriptionScreenState extends State<VipSubscriptionScreen>
       _showUrgencyTimer = pw.showUrgencyTimer;
       _urgencyDurationHours.text = '${pw.urgencyDurationHours}';
       _urgencyHeadline.text = pw.urgencyHeadline;
+      _originalPaywall = pw;
+      _isEditMode = false;
       _loading = false;
     });
   }
 
-  Future<void> _save() async {
-    setState(() => _saving = true);
+  void _copyField(String label, String value) {
+    if (value.trim().isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content:
+              Text('$label is empty. Tap "Unlock to Edit" to configure it.'),
+          duration: const Duration(seconds: 2),
+        ),
+      );
+      return;
+    }
+    Clipboard.setData(ClipboardData(text: value.trim()));
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Row(
+          children: [
+            const Icon(Icons.copy_rounded, color: Colors.white, size: 16),
+            const SizedBox(width: 8),
+            Expanded(child: Text('Copied $label: ${value.trim()}')),
+          ],
+        ),
+        duration: const Duration(seconds: 2),
+      ),
+    );
+  }
 
+  Future<bool> _showSaveDiffDialog(
+    BuildContext context,
+    List<({String name, String oldValue, String newValue})> diffs,
+  ) async {
+    final result = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Row(
+          children: [
+            Icon(Icons.shield_outlined, color: Colors.amber),
+            SizedBox(width: 8),
+            Text('Confirm VIP & Subscription Changes'),
+          ],
+        ),
+        content: SizedBox(
+          width: 500,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                'Please review the ${diffs.length} change(s) before saving to Firestore:',
+                style:
+                    const TextStyle(fontWeight: FontWeight.w600, fontSize: 13),
+              ),
+              const SizedBox(height: 12),
+              ConstrainedBox(
+                constraints: const BoxConstraints(maxHeight: 280),
+                child: ListView.separated(
+                  shrinkWrap: true,
+                  itemCount: diffs.length,
+                  separatorBuilder: (_, __) => const Divider(height: 12),
+                  itemBuilder: (_, i) {
+                    final d = diffs[i];
+                    return Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(d.name,
+                            style: const TextStyle(
+                                fontWeight: FontWeight.bold, fontSize: 12)),
+                        const SizedBox(height: 2),
+                        Row(
+                          children: [
+                            Expanded(
+                              child: Text(
+                                'Old: ${d.oldValue.isEmpty ? "(empty)" : d.oldValue}',
+                                style: TextStyle(
+                                    color: Colors.red.shade700,
+                                    fontSize: 11,
+                                    fontFamily: 'monospace'),
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                            ),
+                            const Padding(
+                              padding: EdgeInsets.symmetric(horizontal: 6),
+                              child: Icon(Icons.arrow_forward_rounded,
+                                  size: 12, color: Colors.grey),
+                            ),
+                            Expanded(
+                              child: Text(
+                                'New: ${d.newValue.isEmpty ? "(empty)" : d.newValue}',
+                                style: TextStyle(
+                                    color: Colors.green.shade700,
+                                    fontSize: 11,
+                                    fontFamily: 'monospace'),
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ],
+                    );
+                  },
+                ),
+              ),
+            ],
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('Cancel / Revert'),
+          ),
+          FilledButton.icon(
+            onPressed: () => Navigator.pop(ctx, true),
+            icon: const Icon(Icons.check_rounded, size: 16),
+            label: const Text('Confirm & Save'),
+          ),
+        ],
+      ),
+    );
+    return result ?? false;
+  }
+
+  Future<void> _save() async {
     final paywall = PaywallConfig(
       isVipSubscriptionEnabled: _isVipSubscriptionEnabled,
       plus1DayProductId: _plus1DayId.text.trim(),
@@ -173,9 +297,60 @@ class _VipSubscriptionScreenState extends State<VipSubscriptionScreen>
       urgencyHeadline: _urgencyHeadline.text.trim(),
     );
 
+    final diffs = <({String name, String oldValue, String newValue})>[];
+    if (_originalPaywall != null) {
+      void check(String name, dynamic oldVal, dynamic newVal) {
+        final o = (oldVal?.toString() ?? '').trim();
+        final n = (newVal?.toString() ?? '').trim();
+        if (o != n) {
+          diffs.add((name: name, oldValue: o, newValue: n));
+        }
+      }
+
+      check('VIP Master Enabled', _originalPaywall!.isVipSubscriptionEnabled,
+          paywall.isVipSubscriptionEnabled);
+      check('Default Pre-Selected Plan', _originalPaywall!.defaultPlan,
+          paywall.defaultPlan);
+      check('Yearly VIP SKU', _originalPaywall!.plusYearlyProductId,
+          paywall.plusYearlyProductId);
+      check('Yearly VIP Price', _originalPaywall!.plusYearlyFallbackPrice,
+          paywall.plusYearlyFallbackPrice);
+      check('Monthly VIP SKU', _originalPaywall!.plusMonthlyProductId,
+          paywall.plusMonthlyProductId);
+      check('Monthly VIP Price', _originalPaywall!.plusMonthlyFallbackPrice,
+          paywall.plusMonthlyFallbackPrice);
+      check('Weekly VIP SKU', _originalPaywall!.plusWeeklyProductId,
+          paywall.plusWeeklyProductId);
+      check('Weekly VIP Price', _originalPaywall!.plusWeeklyFallbackPrice,
+          paywall.plusWeeklyFallbackPrice);
+      check('24-Hour Pass SKU', _originalPaywall!.plus1DayProductId,
+          paywall.plus1DayProductId);
+      check('Remove Ads SKU', _originalPaywall!.removeAdsProductId,
+          paywall.removeAdsProductId);
+      check('Lifetime VIP SKU', _originalPaywall!.lifetimeProductId,
+          paywall.lifetimeProductId);
+      check('Urgency Timer Active', _originalPaywall!.showUrgencyTimer,
+          paywall.showUrgencyTimer);
+      check('Urgency Duration (Hours)', _originalPaywall!.urgencyDurationHours,
+          paywall.urgencyDurationHours);
+      check('Urgency Headline', _originalPaywall!.urgencyHeadline,
+          paywall.urgencyHeadline);
+    }
+
+    if (diffs.isNotEmpty) {
+      final confirmed = await _showSaveDiffDialog(context, diffs);
+      if (!confirmed) return;
+    }
+
+    setState(() => _saving = true);
+
     try {
       await context.read<ConfigService>().savePaywall(_flavorId, paywall);
       if (mounted) {
+        setState(() {
+          _originalPaywall = paywall;
+          _isEditMode = false;
+        });
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             content: const Row(
@@ -265,6 +440,7 @@ class _VipSubscriptionScreenState extends State<VipSubscriptionScreen>
                 _showUrgencyTimer = pw.showUrgencyTimer;
                 _urgencyDurationHours.text = '${pw.urgencyDurationHours}';
                 _urgencyHeadline.text = pw.urgencyHeadline;
+                _isEditMode = true;
               });
               ScaffoldMessenger.of(context).showSnackBar(
                 const SnackBar(
@@ -365,9 +541,13 @@ class _VipSubscriptionScreenState extends State<VipSubscriptionScreen>
     ].where((e) => e).length;
 
     return Scaffold(
-      body: ListView(
-        padding: EdgeInsets.all(isMobile ? 16 : 24),
-        children: [
+      body: GestureDetector(
+        behavior: HitTestBehavior.translucent,
+        onTap: () => FocusScope.of(context).unfocus(),
+        child: ListView(
+          keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+          padding: EdgeInsets.all(isMobile ? 16 : 24),
+          children: [
           // Header Card with Royal Tint
           Container(
             padding: EdgeInsets.all(isMobile ? 16 : 20),
@@ -460,6 +640,42 @@ class _VipSubscriptionScreenState extends State<VipSubscriptionScreen>
                   spacing: 10,
                   runSpacing: 8,
                   children: [
+                    ActionChip(
+                      avatar: Icon(
+                        _isEditMode
+                            ? Icons.lock_open_rounded
+                            : Icons.lock_rounded,
+                        size: 16,
+                        color: _isEditMode
+                            ? Colors.amber.shade900
+                            : Colors.teal.shade700,
+                      ),
+                      label: Text(
+                        _isEditMode ? 'Edit Mode ON' : 'Unlock to Edit',
+                        style: TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.bold,
+                          color: _isEditMode
+                              ? Colors.amber.shade900
+                              : Colors.teal.shade700,
+                        ),
+                      ),
+                      backgroundColor: _isEditMode
+                          ? Colors.amber.withValues(alpha: 0.18)
+                          : Colors.teal.withValues(alpha: 0.1),
+                      side: BorderSide(
+                        color: _isEditMode
+                            ? Colors.amber.shade700
+                            : Colors.teal.shade400,
+                        width: 1.2,
+                      ),
+                      onPressed: () {
+                        setState(() {
+                          _isEditMode = !_isEditMode;
+                          if (!_isEditMode) FocusScope.of(context).unfocus();
+                        });
+                      },
+                    ),
                     _buildMetricChip(
                       icon: _isVipSubscriptionEnabled ? Icons.power_settings_new_rounded : Icons.power_off_rounded,
                       label: 'VIP Status',
@@ -520,11 +736,13 @@ class _VipSubscriptionScreenState extends State<VipSubscriptionScreen>
               padding: const EdgeInsets.all(12),
               child: SwitchListTile(
                 value: _isVipSubscriptionEnabled,
-                onChanged: (val) {
-                  setState(() {
-                    _isVipSubscriptionEnabled = val;
-                  });
-                },
+                onChanged: _isEditMode
+                    ? (val) {
+                        setState(() {
+                          _isVipSubscriptionEnabled = val;
+                        });
+                      }
+                    : null,
                 secondary: Container(
                   padding: const EdgeInsets.all(10),
                   decoration: BoxDecoration(
@@ -690,8 +908,9 @@ class _VipSubscriptionScreenState extends State<VipSubscriptionScreen>
           const SizedBox(height: 30),
         ],
       ),
-    );
-  }
+    ),
+  );
+}
 
   Widget _buildMetricChip({
     required IconData icon,
@@ -1097,12 +1316,12 @@ class _VipSubscriptionScreenState extends State<VipSubscriptionScreen>
                           label: const Text('Set Default', style: TextStyle(fontSize: 11)),
                           visualDensity: VisualDensity.compact,
                           padding: EdgeInsets.zero,
-                          onPressed: onSetDefault,
+                          onPressed: _isEditMode ? onSetDefault : null,
                         ),
                       const SizedBox(width: 6),
                       Switch(
                         value: isEnabled,
-                        onChanged: onToggleEnabled,
+                        onChanged: _isEditMode ? onToggleEnabled : null,
                         activeThumbColor: accentColor,
                       ),
                     ],
@@ -1124,11 +1343,22 @@ class _VipSubscriptionScreenState extends State<VipSubscriptionScreen>
                       child: TextField(
                         controller: productIdController,
                         enabled: isEnabled,
+                        readOnly: !_isEditMode,
+                        onTap: !_isEditMode
+                            ? () => _copyField('$title SKU', productIdController.text)
+                            : null,
                         onChanged: (_) => setState(() {}),
                         decoration: InputDecoration(
                           labelText: 'Product ID (IAP SKU)',
                           hintText: productIdPlaceholder,
                           prefixIcon: const Icon(Icons.tag_rounded, size: 18),
+                          suffixIcon: !_isEditMode && productIdController.text.isNotEmpty
+                              ? IconButton(
+                                  icon: const Icon(Icons.copy_rounded, size: 16),
+                                  tooltip: 'Copy SKU',
+                                  onPressed: () => _copyField('$title SKU', productIdController.text),
+                                )
+                              : null,
                           border: const OutlineInputBorder(),
                           isDense: true,
                         ),
@@ -1139,11 +1369,22 @@ class _VipSubscriptionScreenState extends State<VipSubscriptionScreen>
                       child: TextField(
                         controller: priceController,
                         enabled: isEnabled,
+                        readOnly: !_isEditMode,
+                        onTap: !_isEditMode
+                            ? () => _copyField('$title Price', priceController.text)
+                            : null,
                         onChanged: (_) => setState(() {}),
                         decoration: InputDecoration(
                           labelText: 'Fallback Price',
                           hintText: pricePlaceholder,
                           prefixIcon: const Icon(Icons.attach_money_rounded, size: 18),
+                          suffixIcon: !_isEditMode && priceController.text.isNotEmpty
+                              ? IconButton(
+                                  icon: const Icon(Icons.copy_rounded, size: 16),
+                                  tooltip: 'Copy Price',
+                                  onPressed: () => _copyField('$title Price', priceController.text),
+                                )
+                              : null,
                           border: const OutlineInputBorder(),
                           isDense: true,
                         ),
@@ -1155,11 +1396,22 @@ class _VipSubscriptionScreenState extends State<VipSubscriptionScreen>
                         child: TextField(
                           controller: offerController,
                           enabled: isEnabled,
+                          readOnly: !_isEditMode,
+                          onTap: !_isEditMode
+                              ? () => _copyField('$title Offer', offerController.text)
+                              : null,
                           onChanged: (_) => setState(() {}),
                           decoration: InputDecoration(
                             labelText: 'Offer Subtitle / Badge',
                             hintText: offerPlaceholder,
                             prefixIcon: const Icon(Icons.loyalty_rounded, size: 18),
+                            suffixIcon: !_isEditMode && offerController.text.isNotEmpty
+                                ? IconButton(
+                                    icon: const Icon(Icons.copy_rounded, size: 16),
+                                    tooltip: 'Copy Offer',
+                                    onPressed: () => _copyField('$title Offer', offerController.text),
+                                  )
+                                : null,
                             border: const OutlineInputBorder(),
                             isDense: true,
                           ),
@@ -1398,7 +1650,9 @@ class _VipSubscriptionScreenState extends State<VipSubscriptionScreen>
                     ),
                     Switch(
                       value: _showUrgencyTimer,
-                      onChanged: (val) => setState(() => _showUrgencyTimer = val),
+                      onChanged: _isEditMode
+                          ? (val) => setState(() => _showUrgencyTimer = val)
+                          : null,
                       activeThumbColor: Colors.deepOrange,
                     ),
                   ],
@@ -1414,6 +1668,10 @@ class _VipSubscriptionScreenState extends State<VipSubscriptionScreen>
                         child: TextField(
                           controller: _urgencyDurationHours,
                           keyboardType: TextInputType.number,
+                          readOnly: !_isEditMode,
+                          onTap: !_isEditMode
+                              ? () => _copyField('Urgency Duration', _urgencyDurationHours.text)
+                              : null,
                           inputFormatters: [FilteringTextInputFormatter.digitsOnly],
                           onChanged: (_) => setState(() {}),
                           decoration: const InputDecoration(
@@ -1429,6 +1687,10 @@ class _VipSubscriptionScreenState extends State<VipSubscriptionScreen>
                         width: isMobile ? double.infinity : 380,
                         child: TextField(
                           controller: _urgencyHeadline,
+                          readOnly: !_isEditMode,
+                          onTap: !_isEditMode
+                              ? () => _copyField('Headline', _urgencyHeadline.text)
+                              : null,
                           onChanged: (_) => setState(() {}),
                           decoration: const InputDecoration(
                             labelText: 'Banner Headline Text',
@@ -1451,17 +1713,23 @@ class _VipSubscriptionScreenState extends State<VipSubscriptionScreen>
                       ActionChip(
                         label: const Text('12 Hours', style: TextStyle(fontSize: 11)),
                         visualDensity: VisualDensity.compact,
-                        onPressed: () => setState(() => _urgencyDurationHours.text = '12'),
+                        onPressed: _isEditMode
+                            ? () => setState(() => _urgencyDurationHours.text = '12')
+                            : null,
                       ),
                       ActionChip(
                         label: const Text('24 Hours', style: TextStyle(fontSize: 11)),
                         visualDensity: VisualDensity.compact,
-                        onPressed: () => setState(() => _urgencyDurationHours.text = '24'),
+                        onPressed: _isEditMode
+                            ? () => setState(() => _urgencyDurationHours.text = '24')
+                            : null,
                       ),
                       ActionChip(
                         label: const Text('48 Hours', style: TextStyle(fontSize: 11)),
                         visualDensity: VisualDensity.compact,
-                        onPressed: () => setState(() => _urgencyDurationHours.text = '48'),
+                        onPressed: _isEditMode
+                            ? () => setState(() => _urgencyDurationHours.text = '48')
+                            : null,
                       ),
                       ActionChip(
                         label: const Text('72 Hours', style: TextStyle(fontSize: 11)),

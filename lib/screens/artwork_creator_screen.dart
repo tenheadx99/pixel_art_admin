@@ -72,6 +72,12 @@ class _ArtworkCreatorScreenState extends State<ArtworkCreatorScreen> {
   final List<PixelArt> _undo = [];
   final List<PixelArt> _redo = [];
 
+  /// When true, palette studio filters swatches to singletons / low cell count (< 1% or <= 2 cells).
+  bool _filterLowUsageColors = false;
+
+  /// Swatch density mode in palette studio (compact 36x36 vs standard 42x42).
+  bool _compactSwatches = false;
+
 
   // Grid sizes the app supports plus larger showcase sizes; 128 caps the
   // Firestore doc at ~48 KB and the main-thread conversion stall. Larger art
@@ -1311,11 +1317,13 @@ class _ArtworkCreatorScreenState extends State<ArtworkCreatorScreen> {
   Widget _conversionSection(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
     final isMobile = MediaQuery.of(context).size.width < 600;
+
     return _sectionCard(
       context,
       icon: Icons.tune_rounded,
       title: 'Conversion settings',
       children: [
+        // --- 1. Core Dimensions & Grid ---
         if (isMobile) ...[
           Text('Aspect', style: Theme.of(context).textTheme.labelMedium),
           const SizedBox(height: 6),
@@ -1492,9 +1500,25 @@ class _ArtworkCreatorScreenState extends State<ArtworkCreatorScreen> {
             },
           ),
         ),
-        const SizedBox(height: 10),
-        Text('Color grading preset', style: Theme.of(context).textTheme.labelMedium),
-        const SizedBox(height: 6),
+
+        const Divider(height: 24),
+
+        // --- 2. Color Mood & Grading ---
+        Row(
+          children: [
+            Icon(Icons.palette_outlined, size: 16, color: scheme.primary),
+            const SizedBox(width: 8),
+            Expanded(
+              child: Text(
+                'Color grading preset',
+                style: Theme.of(context).textTheme.labelMedium?.copyWith(
+                      fontWeight: FontWeight.w700,
+                    ),
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 8),
         Wrap(
           spacing: 6,
           runSpacing: 6,
@@ -1574,13 +1598,98 @@ class _ArtworkCreatorScreenState extends State<ArtworkCreatorScreen> {
             },
           ),
         ),
-        const SizedBox(height: 12),
+
+        const Divider(height: 24),
+
+        // --- 3. Background Clean-up ---
+        SwitchListTile(
+          contentPadding: EdgeInsets.zero,
+          title: const Text('Remove background'),
+          subtitle: const Text(
+              'Auto-detects background color and strips it to empty cells'),
+          value: _removeWhiteBg,
+          onChanged: (v) {
+            setState(() => _removeWhiteBg = v);
+            _scheduleConvert();
+          },
+        ),
+        if (_removeWhiteBg)
+          Container(
+            margin: const EdgeInsets.only(top: 4, bottom: 8),
+            padding: const EdgeInsets.all(12),
+            decoration: BoxDecoration(
+              color: scheme.surfaceContainerHighest.withValues(alpha: 0.5),
+              borderRadius: BorderRadius.circular(10),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                SwitchListTile(
+                  contentPadding: EdgeInsets.zero,
+                  title: const Text('Edge-inward only (flood fill)'),
+                  subtitle: const Text(
+                      'Strips from outer borders inward; preserves interior regions of similar color'),
+                  value: _floodFillBg,
+                  onChanged: (v) {
+                    setState(() => _floodFillBg = v);
+                    _scheduleConvert();
+                  },
+                ),
+                _sliderRow(
+                  context,
+                  label: 'Color tolerance',
+                  value: '${_bgTolerance.round()}',
+                  onReset: _bgTolerance == 25.0
+                      ? null
+                      : () {
+                          setState(() => _bgTolerance = 25.0);
+                          _scheduleConvert();
+                        },
+                  slider: Slider(
+                    value: _bgTolerance,
+                    min: 0,
+                    max: 100,
+                    divisions: 20,
+                    label: '${_bgTolerance.round()}',
+                    onChanged: (v) {
+                      setState(() => _bgTolerance = v);
+                      _scheduleConvert();
+                    },
+                  ),
+                ),
+              ],
+            ),
+          ),
+
+        const Divider(height: 24),
+
+        // --- 4. Dithering & Deduplication ---
+        Row(
+          children: [
+            Icon(Icons.blur_on_rounded, size: 16, color: scheme.primary),
+            const SizedBox(width: 8),
+            Expanded(
+              child: Text(
+                'Dithering & Deduplication',
+                style: Theme.of(context).textTheme.labelMedium?.copyWith(
+                      fontWeight: FontWeight.w700,
+                    ),
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 10),
         Text('Dithering', style: Theme.of(context).textTheme.labelMedium),
         const SizedBox(height: 6),
         SizedBox(
           width: double.infinity,
           child: SegmentedButton<DitherMode>(
-            style: const ButtonStyle(visualDensity: VisualDensity.compact),
+            style: const ButtonStyle(
+              visualDensity: VisualDensity.compact,
+              padding: WidgetStatePropertyAll(
+                EdgeInsets.symmetric(horizontal: 4, vertical: 0),
+              ),
+            ),
             segments: const [
               ButtonSegment(
                 value: DitherMode.none,
@@ -1630,68 +1739,6 @@ class _ArtworkCreatorScreenState extends State<ArtworkCreatorScreen> {
             ),
           ),
         ],
-        const SizedBox(height: 12),
-        SwitchListTile(
-          contentPadding: EdgeInsets.zero,
-          title: const Text('Remove background'),
-          subtitle:
-              const Text('Auto-detects background color and strips it to empty cells'),
-          value: _removeWhiteBg,
-          onChanged: (v) {
-            setState(() => _removeWhiteBg = v);
-            _scheduleConvert();
-          },
-        ),
-        if (_removeWhiteBg)
-          Container(
-            margin: const EdgeInsets.only(top: 4, bottom: 8),
-            padding: const EdgeInsets.all(12),
-            decoration: BoxDecoration(
-              color: Theme.of(context)
-                  .colorScheme
-                  .surfaceContainerHighest
-                  .withValues(alpha: 0.5),
-              borderRadius: BorderRadius.circular(10),
-            ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                SwitchListTile(
-                  contentPadding: EdgeInsets.zero,
-                  title: const Text('Edge-inward only (flood fill)'),
-                  subtitle: const Text(
-                      'Strips from outer borders inward; preserves interior regions of similar color'),
-                  value: _floodFillBg,
-                  onChanged: (v) {
-                    setState(() => _floodFillBg = v);
-                    _scheduleConvert();
-                  },
-                ),
-                _sliderRow(
-                  context,
-                  label: 'Color tolerance',
-                  value: '${_bgTolerance.round()}',
-                  onReset: _bgTolerance == 25.0
-                      ? null
-                      : () {
-                          setState(() => _bgTolerance = 25.0);
-                          _scheduleConvert();
-                        },
-                  slider: Slider(
-                    value: _bgTolerance,
-                    min: 0,
-                    max: 100,
-                    divisions: 20,
-                    label: '${_bgTolerance.round()}',
-                    onChanged: (v) {
-                      setState(() => _bgTolerance = v);
-                      _scheduleConvert();
-                    },
-                  ),
-                ),
-              ],
-            ),
-          ),
         const SizedBox(height: 12),
         SwitchListTile(
           contentPadding: EdgeInsets.zero,
@@ -2473,6 +2520,14 @@ class _ArtworkCreatorScreenState extends State<ArtworkCreatorScreen> {
     final selectedPercent = preview.fillableCells > 0
         ? (selectedCount / preview.fillableCells * 100).toStringAsFixed(1)
         : '0.0';
+    final isMobile = MediaQuery.of(context).size.width < 768;
+
+    final lowThreshold = math.max(2, (preview.fillableCells * 0.01).round());
+    final lowCountNumbers =
+        numbers.where((n) => (counts[n] ?? 0) <= lowThreshold).toList();
+    final displayedNumbers = _filterLowUsageColors
+        ? (lowCountNumbers.isNotEmpty ? lowCountNumbers : numbers)
+        : numbers;
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -2535,6 +2590,19 @@ class _ArtworkCreatorScreenState extends State<ArtworkCreatorScreen> {
                     icon: const Icon(Icons.low_priority_rounded, size: 18),
                     visualDensity: VisualDensity.compact,
                     onPressed: _compactPalette,
+                  ),
+                ),
+                Tooltip(
+                  message: _compactSwatches ? 'Standard swatches' : 'Compact swatches',
+                  child: IconButton(
+                    icon: Icon(
+                        _compactSwatches
+                            ? Icons.grid_view_rounded
+                            : Icons.view_comfy_alt_rounded,
+                        size: 18),
+                    visualDensity: VisualDensity.compact,
+                    onPressed: () =>
+                        setState(() => _compactSwatches = !_compactSwatches),
                   ),
                 ),
               ],
@@ -2698,22 +2766,70 @@ class _ArtworkCreatorScreenState extends State<ArtworkCreatorScreen> {
           ),
         const SizedBox(height: 10),
 
-        // Swatches wrap
+        // Quick Filter Chips (All vs Low Usage)
         Wrap(
-          spacing: 6,
+          spacing: 8,
           runSpacing: 6,
           children: [
-            for (final number in numbers) ...[
-              _buildPaletteSwatch(
-                context,
-                preview: preview,
-                number: number,
-                count: counts[number] ?? 0,
-                color: preview.colorMap[number]!,
-              ),
-            ],
+            FilterChip(
+              visualDensity: VisualDensity.compact,
+              label: Text('All (${numbers.length})'),
+              selected: !_filterLowUsageColors,
+              onSelected: (_) => setState(() => _filterLowUsageColors = false),
+            ),
+            FilterChip(
+              visualDensity: VisualDensity.compact,
+              avatar: const Icon(Icons.filter_alt_outlined, size: 14),
+              label: Text(
+                  'Low usage (<1%) ${lowCountNumbers.isNotEmpty ? "(${lowCountNumbers.length})" : ""}'),
+              selected: _filterLowUsageColors,
+              onSelected: (selected) =>
+                  setState(() => _filterLowUsageColors = selected),
+            ),
           ],
         ),
+        const SizedBox(height: 8),
+
+        // Swatches grid (scroll-bounded on mobile to eliminate page bloat)
+        numbers.length > 20
+            ? ConstrainedBox(
+                constraints: BoxConstraints(maxHeight: isMobile ? 260 : 360),
+                child: Scrollbar(
+                  thumbVisibility: numbers.length > 24,
+                  child: SingleChildScrollView(
+                    child: Wrap(
+                      spacing: _compactSwatches ? 4 : 6,
+                      runSpacing: _compactSwatches ? 4 : 6,
+                      children: [
+                        for (final number in displayedNumbers)
+                          _buildPaletteSwatch(
+                            context,
+                            preview: preview,
+                            number: number,
+                            count: counts[number] ?? 0,
+                            color: preview.colorMap[number]!,
+                            compact: _compactSwatches,
+                          ),
+                      ],
+                    ),
+                  ),
+                ),
+              )
+            : Wrap(
+                spacing: _compactSwatches ? 4 : 6,
+                runSpacing: _compactSwatches ? 4 : 6,
+                children: [
+                  for (final number in displayedNumbers)
+                    _buildPaletteSwatch(
+                      context,
+                      preview: preview,
+                      number: number,
+                      count: counts[number] ?? 0,
+                      color: preview.colorMap[number]!,
+                      compact: _compactSwatches,
+                    ),
+                ],
+              ),
       ],
     );
   }
@@ -2724,6 +2840,7 @@ class _ArtworkCreatorScreenState extends State<ArtworkCreatorScreen> {
     required int number,
     required int count,
     required Color color,
+    bool compact = false,
   }) {
     final scheme = Theme.of(context).colorScheme;
     final isSelected = _selectedColor == number;
@@ -2731,6 +2848,7 @@ class _ArtworkCreatorScreenState extends State<ArtworkCreatorScreen> {
     final percent = preview.fillableCells > 0
         ? (count / preview.fillableCells * 100).toStringAsFixed(1)
         : '0.0';
+    final swatchSize = compact ? 34.0 : 42.0;
 
     return Tooltip(
       message:
@@ -2740,8 +2858,8 @@ class _ArtworkCreatorScreenState extends State<ArtworkCreatorScreen> {
         onTap: () => _onSwatchTap(number),
         child: AnimatedContainer(
           duration: const Duration(milliseconds: 150),
-          width: 42,
-          height: 42,
+          width: swatchSize,
+          height: swatchSize,
           alignment: Alignment.center,
           decoration: BoxDecoration(
             color: color,
@@ -2767,8 +2885,8 @@ class _ArtworkCreatorScreenState extends State<ArtworkCreatorScreen> {
           child: Text(
             '$number',
             style: TextStyle(
-              fontSize: 12,
-              fontWeight: FontWeight.w700,
+              fontSize: compact ? 10 : 12,
+              fontWeight: FontWeight.w800,
               color: color.computeLuminance() > 0.5
                   ? Colors.black
                   : Colors.white,
@@ -3031,37 +3149,114 @@ class _ArtworkCreatorScreenState extends State<ArtworkCreatorScreen> {
       child: SafeArea(
         top: false,
         child: Padding(
-          padding: const EdgeInsets.fromLTRB(16, 10, 16, 10),
-          child: Row(
+          padding: const EdgeInsets.fromLTRB(16, 8, 16, 10),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              Expanded(
-                child: FilledButton.icon(
-                  onPressed: (_queue.isEmpty || _converting || _publishing)
-                      ? null
-                      : _publishAll,
-                  icon: _publishing
-                      ? const SizedBox(
-                          width: 16,
-                          height: 16,
-                          child: CircularProgressIndicator(strokeWidth: 2),
-                        )
-                      : const Icon(Icons.cloud_upload_rounded),
-                  label: Text(
-                    _publishing
-                        ? 'Publishing…'
-                        : _queue.length > 1
-                            ? 'Publish ${_queue.length} to '
-                                '${flavor.displayName}${_additionalTargetFlavors.isNotEmpty ? ' + ${_additionalTargetFlavors.length} apps' : ''}'
-                            : 'Publish to ${flavor.displayName}${_additionalTargetFlavors.isNotEmpty ? ' + ${_additionalTargetFlavors.length} apps' : ''}',
-                    overflow: TextOverflow.ellipsis,
+              if (_preview != null)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 6),
+                  child: Row(
+                    children: [
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 8, vertical: 3),
+                        decoration: BoxDecoration(
+                          color: scheme.surfaceContainerHighest,
+                          borderRadius: BorderRadius.circular(999),
+                          border: Border.all(
+                              color: scheme.outlineVariant.withValues(alpha: 0.5)),
+                        ),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Icon(Icons.grid_on_rounded,
+                                size: 12, color: scheme.primary),
+                            const SizedBox(width: 4),
+                            Text(
+                              '${_preview!.gridWidth}×${_preview!.gridHeight}',
+                              style: TextStyle(
+                                fontSize: 11,
+                                fontWeight: FontWeight.w600,
+                                color: scheme.onSurfaceVariant,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      const SizedBox(width: 6),
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 8, vertical: 3),
+                        decoration: BoxDecoration(
+                          color: scheme.surfaceContainerHighest,
+                          borderRadius: BorderRadius.circular(999),
+                          border: Border.all(
+                              color: scheme.outlineVariant.withValues(alpha: 0.5)),
+                        ),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Icon(Icons.palette_outlined,
+                                size: 12, color: scheme.primary),
+                            const SizedBox(width: 4),
+                            Text(
+                              '${_preview!.colorMap.length} colors',
+                              style: TextStyle(
+                                fontSize: 11,
+                                fontWeight: FontWeight.w600,
+                                color: scheme.onSurfaceVariant,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      const Spacer(),
+                      if (_queue.length > 1)
+                        Text(
+                          '${_queue.length} in queue',
+                          style: TextStyle(
+                            fontSize: 11,
+                            fontWeight: FontWeight.w500,
+                            color: scheme.outline,
+                          ),
+                        ),
+                    ],
                   ),
                 ),
-              ),
-              const SizedBox(width: 8),
-              IconButton.outlined(
-                onPressed: _preview == null ? null : _exportJsonDialog,
-                icon: const Icon(Icons.code_rounded),
-                tooltip: 'Export JSON',
+              Row(
+                children: [
+                  Expanded(
+                    child: FilledButton.icon(
+                      onPressed: (_queue.isEmpty || _converting || _publishing)
+                          ? null
+                          : _publishAll,
+                      icon: _publishing
+                          ? const SizedBox(
+                              width: 16,
+                              height: 16,
+                              child: CircularProgressIndicator(strokeWidth: 2),
+                            )
+                          : const Icon(Icons.cloud_upload_rounded),
+                      label: Text(
+                        _publishing
+                            ? 'Publishing…'
+                            : _queue.length > 1
+                                ? 'Publish ${_queue.length} to '
+                                    '${flavor.displayName}${_additionalTargetFlavors.isNotEmpty ? ' + ${_additionalTargetFlavors.length} apps' : ''}'
+                                : 'Publish to ${flavor.displayName}${_additionalTargetFlavors.isNotEmpty ? ' + ${_additionalTargetFlavors.length} apps' : ''}',
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  IconButton.outlined(
+                    onPressed: _preview == null ? null : _exportJsonDialog,
+                    icon: const Icon(Icons.code_rounded),
+                    tooltip: 'Export JSON',
+                  ),
+                ],
               ),
             ],
           ),

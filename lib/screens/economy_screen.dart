@@ -18,6 +18,8 @@ class _EconomyScreenState extends State<EconomyScreen>
     with SingleTickerProviderStateMixin {
   bool _loading = true;
   bool _saving = false;
+  bool _isEditMode = false;
+  EconomyConfig? _originalEconomy;
   bool _isShopEnabled = true;
   final Map<String, TextEditingController> _fields = {};
   final List<_DiamondPackControllers> _packControllers = [];
@@ -109,6 +111,8 @@ class _EconomyScreenState extends State<EconomyScreen>
     if (!mounted) return;
     final map = config.toMap();
     setState(() {
+      _originalEconomy = config;
+      _isEditMode = false;
       _isShopEnabled = config.isShopEnabled;
       for (final group in _groups.values) {
         for (final (key, _, _, _) in group.items) {
@@ -123,9 +127,129 @@ class _EconomyScreenState extends State<EconomyScreen>
     });
   }
 
-  Future<void> _save() async {
-    setState(() => _saving = true);
+  void _copyField(String label, String value) {
+    if (value.trim().isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content:
+              Text('$label is empty. Tap "Unlock to Edit" to configure it.'),
+          duration: const Duration(seconds: 2),
+        ),
+      );
+      return;
+    }
+    Clipboard.setData(ClipboardData(text: value.trim()));
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Row(
+          children: [
+            const Icon(Icons.copy_rounded, color: Colors.white, size: 16),
+            const SizedBox(width: 8),
+            Expanded(child: Text('Copied $label: ${value.trim()}')),
+          ],
+        ),
+        duration: const Duration(seconds: 2),
+      ),
+    );
+  }
 
+  Future<bool> _showSaveDiffDialog(
+    BuildContext context,
+    List<({String name, String oldValue, String newValue})> diffs,
+  ) async {
+    final result = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Row(
+          children: [
+            Icon(Icons.shield_outlined, color: Colors.amber),
+            SizedBox(width: 8),
+            Text('Confirm Economy Changes'),
+          ],
+        ),
+        content: SizedBox(
+          width: 500,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                'Please review the ${diffs.length} change(s) before saving to Firestore:',
+                style:
+                    const TextStyle(fontWeight: FontWeight.w600, fontSize: 13),
+              ),
+              const SizedBox(height: 12),
+              ConstrainedBox(
+                constraints: const BoxConstraints(maxHeight: 280),
+                child: ListView.separated(
+                  shrinkWrap: true,
+                  itemCount: diffs.length,
+                  separatorBuilder: (_, __) => const Divider(height: 12),
+                  itemBuilder: (_, i) {
+                    final d = diffs[i];
+                    return Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(d.name,
+                            style: const TextStyle(
+                                fontWeight: FontWeight.bold, fontSize: 12)),
+                        const SizedBox(height: 2),
+                        Row(
+                          children: [
+                            Expanded(
+                              child: Text(
+                                'Old: ${d.oldValue.isEmpty ? "(empty)" : d.oldValue}',
+                                style: TextStyle(
+                                    color: Colors.red.shade700,
+                                    fontSize: 11,
+                                    fontFamily: 'monospace'),
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                            ),
+                            const Padding(
+                              padding: EdgeInsets.symmetric(horizontal: 6),
+                              child: Icon(Icons.arrow_forward_rounded,
+                                  size: 12, color: Colors.grey),
+                            ),
+                            Expanded(
+                              child: Text(
+                                'New: ${d.newValue.isEmpty ? "(empty)" : d.newValue}',
+                                style: TextStyle(
+                                    color: Colors.green.shade700,
+                                    fontSize: 11,
+                                    fontFamily: 'monospace'),
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ],
+                    );
+                  },
+                ),
+              ),
+            ],
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('Cancel / Revert'),
+          ),
+          FilledButton.icon(
+            onPressed: () => Navigator.pop(ctx, true),
+            icon: const Icon(Icons.check_rounded, size: 16),
+            label: const Text('Confirm & Save'),
+          ),
+        ],
+      ),
+    );
+    return result ?? false;
+  }
+
+  Future<void> _save() async {
     final economyFields = <String, dynamic>{};
     for (final e in _fields.entries) {
       if (int.tryParse(e.value.text.trim()) != null) {
@@ -151,6 +275,36 @@ class _EconomyScreenState extends State<EconomyScreen>
       }
     }
 
+    final diffs = <({String name, String oldValue, String newValue})>[];
+    if (_originalEconomy != null) {
+      void check(String name, dynamic oldVal, dynamic newVal) {
+        final o = (oldVal?.toString() ?? '').trim();
+        final n = (newVal?.toString() ?? '').trim();
+        if (o != n) {
+          diffs.add((name: name, oldValue: o, newValue: n));
+        }
+      }
+
+      check('Diamond Shop Enabled', _originalEconomy!.isShopEnabled,
+          _isShopEnabled);
+      check('Total Diamond Packs', _originalEconomy!.diamondPacks.length,
+          packs.length);
+
+      final origMap = _originalEconomy!.toMap();
+      for (final e in economyFields.entries) {
+        if (origMap.containsKey(e.key)) {
+          check(e.key, origMap[e.key], e.value);
+        }
+      }
+    }
+
+    if (diffs.isNotEmpty) {
+      final confirmed = await _showSaveDiffDialog(context, diffs);
+      if (!confirmed) return;
+    }
+
+    setState(() => _saving = true);
+
     try {
       await context.read<ConfigService>().saveDiamondShop(
             _flavorId,
@@ -159,6 +313,9 @@ class _EconomyScreenState extends State<EconomyScreen>
             diamondPacks: packs,
           );
       if (mounted) {
+        setState(() {
+          _isEditMode = false;
+        });
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             content: const Row(
@@ -282,6 +439,7 @@ class _EconomyScreenState extends State<EconomyScreen>
                 e.value.text = '${map[e.key]}';
               }
               setState(() {
+                _isEditMode = true;
                 _isShopEnabled = EconomyConfig.defaults.isShopEnabled;
                 _clearPackControllers();
                 for (final pack in EconomyConfig.defaultDiamondPacks) {
@@ -352,9 +510,13 @@ class _EconomyScreenState extends State<EconomyScreen>
     final theme = Theme.of(context);
     final isMobile = MediaQuery.of(context).size.width < 768;
 
-    return ListView(
-      padding: EdgeInsets.all(isMobile ? 16 : 24),
-      children: [
+    return GestureDetector(
+      behavior: HitTestBehavior.translucent,
+      onTap: () => FocusScope.of(context).unfocus(),
+      child: ListView(
+        keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+        padding: EdgeInsets.all(isMobile ? 16 : 24),
+        children: [
         // Header Card with Brand Tint & Metrics
         Container(
           padding: EdgeInsets.all(isMobile ? 16 : 20),
@@ -448,6 +610,42 @@ class _EconomyScreenState extends State<EconomyScreen>
                 spacing: 10,
                 runSpacing: 8,
                 children: [
+                  ActionChip(
+                    avatar: Icon(
+                      _isEditMode
+                          ? Icons.lock_open_rounded
+                          : Icons.lock_rounded,
+                      size: 16,
+                      color: _isEditMode
+                          ? Colors.amber.shade900
+                          : Colors.teal.shade700,
+                    ),
+                    label: Text(
+                      _isEditMode ? 'Edit Mode ON' : 'Unlock to Edit',
+                      style: TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.bold,
+                        color: _isEditMode
+                            ? Colors.amber.shade900
+                            : Colors.teal.shade700,
+                      ),
+                    ),
+                    backgroundColor: _isEditMode
+                        ? Colors.amber.withValues(alpha: 0.18)
+                        : Colors.teal.withValues(alpha: 0.1),
+                    side: BorderSide(
+                      color: _isEditMode
+                          ? Colors.amber.shade700
+                          : Colors.teal.shade400,
+                      width: 1.2,
+                    ),
+                    onPressed: () {
+                      setState(() {
+                        _isEditMode = !_isEditMode;
+                        if (!_isEditMode) FocusScope.of(context).unfocus();
+                      });
+                    },
+                  ),
                   _buildMetricBadge(
                     icon: _isShopEnabled ? Icons.storefront_rounded : Icons.storefront_outlined,
                     label: 'Shop Status',
@@ -529,7 +727,9 @@ class _EconomyScreenState extends State<EconomyScreen>
                     Switch(
                       value: _isShopEnabled,
                       activeThumbColor: Colors.green,
-                      onChanged: (val) => _toggleShopEnabled(val),
+                      onChanged: _isEditMode
+                          ? (val) => _toggleShopEnabled(val)
+                          : null,
                     ),
                   ],
                 ),
@@ -667,8 +867,9 @@ class _EconomyScreenState extends State<EconomyScreen>
         ),
         const SizedBox(height: 30),
       ],
-    );
-  }
+    ),
+  );
+}
 
   Widget _buildMetricBadge({
     required IconData icon,
@@ -737,7 +938,7 @@ class _EconomyScreenState extends State<EconomyScreen>
                         ),
                       ),
                       FilledButton.tonalIcon(
-                        onPressed: _addDiamondPack,
+                        onPressed: _isEditMode ? _addDiamondPack : null,
                         icon: const Icon(Icons.add_rounded, size: 18),
                         label: const Text('Add Pack'),
                       ),
@@ -776,7 +977,7 @@ class _EconomyScreenState extends State<EconomyScreen>
                   ),
                   const SizedBox(width: 12),
                   FilledButton.tonalIcon(
-                    onPressed: _addDiamondPack,
+                    onPressed: _isEditMode ? _addDiamondPack : null,
                     icon: const Icon(Icons.add_rounded, size: 18),
                     label: const Text('Add Pack'),
                   ),
@@ -885,7 +1086,7 @@ class _EconomyScreenState extends State<EconomyScreen>
                           IconButton(
                             icon: const Icon(Icons.delete_outline_rounded,
                                 color: Colors.redAccent, size: 20),
-                            onPressed: () => _removeDiamondPack(i),
+                            onPressed: _isEditMode ? () => _removeDiamondPack(i) : null,
                             tooltip: 'Delete Pack',
                           ),
                         ],
@@ -908,11 +1109,13 @@ class _EconomyScreenState extends State<EconomyScreen>
                             label: const Text('Gold Glow',
                                 style: TextStyle(fontSize: 11)),
                             visualDensity: VisualDensity.compact,
-                            onSelected: (val) {
-                              setState(() {
-                                pc.isFeatured = val;
-                              });
-                            },
+                            onSelected: _isEditMode
+                                ? (val) {
+                                    setState(() {
+                                      pc.isFeatured = val;
+                                    });
+                                  }
+                                : null,
                           ),
                           if (pc.isFeatured) ...[
                             Container(
@@ -1053,17 +1256,19 @@ class _EconomyScreenState extends State<EconomyScreen>
                         label: const Text('Gold Glow',
                             style: TextStyle(fontSize: 11)),
                         visualDensity: VisualDensity.compact,
-                        onSelected: (val) {
-                          setState(() {
-                            pc.isFeatured = val;
-                          });
-                        },
+                        onSelected: _isEditMode
+                            ? (val) {
+                                setState(() {
+                                  pc.isFeatured = val;
+                                });
+                              }
+                            : null,
                       ),
                       const SizedBox(width: 6),
                       IconButton(
                         icon: const Icon(Icons.delete_outline_rounded,
                             color: Colors.redAccent, size: 20),
-                        onPressed: () => _removeDiamondPack(i),
+                        onPressed: _isEditMode ? () => _removeDiamondPack(i) : null,
                         tooltip: 'Delete Pack',
                       ),
                     ],
@@ -1084,12 +1289,23 @@ class _EconomyScreenState extends State<EconomyScreen>
                       width: isMobile ? double.infinity : 240,
                       child: TextField(
                         controller: pc.productId,
+                        readOnly: !_isEditMode,
+                        onTap: !_isEditMode
+                            ? () => _copyField('Product ID', pc.productId.text)
+                            : null,
                         onChanged: (_) => setState(() {}),
-                        decoration: const InputDecoration(
+                        decoration: InputDecoration(
                           labelText: 'Product ID (Play Store SKU)',
                           hintText: 'pixel_art_diamonds_500',
-                          prefixIcon: Icon(Icons.tag_rounded, size: 18),
-                          border: OutlineInputBorder(),
+                          prefixIcon: const Icon(Icons.tag_rounded, size: 18),
+                          suffixIcon: !_isEditMode && pc.productId.text.isNotEmpty
+                              ? IconButton(
+                                  icon: const Icon(Icons.copy_rounded, size: 16),
+                                  tooltip: 'Copy SKU',
+                                  onPressed: () => _copyField('Product ID', pc.productId.text),
+                                )
+                              : null,
+                          border: const OutlineInputBorder(),
                           isDense: true,
                         ),
                       ),
@@ -1099,6 +1315,10 @@ class _EconomyScreenState extends State<EconomyScreen>
                       child: TextField(
                         controller: pc.amount,
                         keyboardType: TextInputType.number,
+                        readOnly: !_isEditMode,
+                        onTap: !_isEditMode
+                            ? () => _copyField('Diamonds Amount', pc.amount.text)
+                            : null,
                         inputFormatters: [FilteringTextInputFormatter.digitsOnly],
                         onChanged: (_) => setState(() {}),
                         decoration: const InputDecoration(
@@ -1116,6 +1336,10 @@ class _EconomyScreenState extends State<EconomyScreen>
                       width: isMobile ? double.infinity : 220,
                       child: TextField(
                         controller: pc.title,
+                        readOnly: !_isEditMode,
+                        onTap: !_isEditMode
+                            ? () => _copyField('Pack Title', pc.title.text)
+                            : null,
                         onChanged: (_) => setState(() {}),
                         decoration: const InputDecoration(
                           labelText: 'Pack Title',
@@ -1130,6 +1354,10 @@ class _EconomyScreenState extends State<EconomyScreen>
                       width: isMobile ? double.infinity : 170,
                       child: TextField(
                         controller: pc.badge,
+                        readOnly: !_isEditMode,
+                        onTap: !_isEditMode
+                            ? () => _copyField('Ribbon Badge', pc.badge.text)
+                            : null,
                         onChanged: (_) => setState(() {}),
                         decoration: const InputDecoration(
                           labelText: 'Ribbon Badge',
@@ -1144,6 +1372,10 @@ class _EconomyScreenState extends State<EconomyScreen>
                       width: isMobile ? double.infinity : 170,
                       child: TextField(
                         controller: pc.bonusText,
+                        readOnly: !_isEditMode,
+                        onTap: !_isEditMode
+                            ? () => _copyField('Bonus Subtitle', pc.bonusText.text)
+                            : null,
                         onChanged: (_) => setState(() {}),
                         decoration: const InputDecoration(
                           labelText: 'Bonus Subtitle',
@@ -1159,6 +1391,10 @@ class _EconomyScreenState extends State<EconomyScreen>
                       child: TextField(
                         controller: pc.bonusBombs,
                         keyboardType: TextInputType.number,
+                        readOnly: !_isEditMode,
+                        onTap: !_isEditMode
+                            ? () => _copyField('Bonus Bombs', pc.bonusBombs.text)
+                            : null,
                         inputFormatters: [FilteringTextInputFormatter.digitsOnly],
                         onChanged: (_) => setState(() {}),
                         decoration: const InputDecoration(
@@ -1177,6 +1413,10 @@ class _EconomyScreenState extends State<EconomyScreen>
                       child: TextField(
                         controller: pc.bonusWands,
                         keyboardType: TextInputType.number,
+                        readOnly: !_isEditMode,
+                        onTap: !_isEditMode
+                            ? () => _copyField('Bonus Wands', pc.bonusWands.text)
+                            : null,
                         inputFormatters: [FilteringTextInputFormatter.digitsOnly],
                         onChanged: (_) => setState(() {}),
                         decoration: const InputDecoration(
@@ -1341,11 +1581,22 @@ class _EconomyScreenState extends State<EconomyScreen>
                           child: TextField(
                             controller: _fields[key],
                             keyboardType: TextInputType.number,
+                            readOnly: !_isEditMode,
+                            onTap: !_isEditMode
+                                ? () => _copyField(label, _fields[key]?.text ?? '')
+                                : null,
                             inputFormatters: [FilteringTextInputFormatter.digitsOnly],
                             decoration: InputDecoration(
                               labelText: label,
                               helperText: '$hint (default: $def)',
                               helperMaxLines: 2,
+                              suffixIcon: !_isEditMode && (_fields[key]?.text.isNotEmpty ?? false)
+                                  ? IconButton(
+                                      icon: const Icon(Icons.copy_rounded, size: 16),
+                                      tooltip: 'Copy value',
+                                      onPressed: () => _copyField(label, _fields[key]?.text ?? ''),
+                                    )
+                                  : null,
                               border: const OutlineInputBorder(),
                               isDense: true,
                             ),
