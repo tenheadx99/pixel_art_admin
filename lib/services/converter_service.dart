@@ -46,6 +46,7 @@ class ConverterService {
     bool removeWhiteBackground = false,
     bool floodFillBackground = true,
     double bgTolerance = 25.0,
+    double outlineBoost = 0.0,
     DitherMode ditherMode = DitherMode.none,
     double ditherIntensity = 0.8,
     int partsX = 1,
@@ -75,6 +76,9 @@ class ConverterService {
         contrast: 1.0 + contrast,
         saturation: 1.0 + saturation,
       );
+    }
+    if (outlineBoost > 0.0) {
+      source = _applyOutlineBoost(source, outlineBoost);
     }
     if (source.width > _maxSourceEdge || source.height > _maxSourceEdge) {
       final landscape = source.width >= source.height;
@@ -466,6 +470,55 @@ class ConverterService {
       enqueue(cx - 1, cy + 1);
     }
 
+    return out;
+  }
+
+  /// Enhances edge sharpness and dark outlines prior to downscaling/quantization.
+  /// This prevents character outlines, text, and fine line art from washing out
+  /// or blurring into muddy intermediate colors.
+  img.Image _applyOutlineBoost(img.Image source, double boost) {
+    final w = source.width;
+    final h = source.height;
+    if (w < 3 || h < 3) return source;
+
+    final out = img.Image.from(source);
+    final factor = boost.clamp(0.0, 1.0);
+
+    for (var y = 1; y < h - 1; y++) {
+      for (var x = 1; x < w - 1; x++) {
+        final p = source.getPixel(x, y);
+        if (p.a < 128) continue;
+
+        // 4-neighbor cross luminance
+        final up = source.getPixel(x, y - 1);
+        final down = source.getPixel(x, y + 1);
+        final left = source.getPixel(x - 1, y);
+        final right = source.getPixel(x + 1, y);
+
+        final lum = 0.299 * p.r + 0.587 * p.g + 0.114 * p.b;
+        final neighborLum = (0.299 * (up.r + down.r + left.r + right.r) +
+                0.587 * (up.g + down.g + left.g + right.g) +
+                0.114 * (up.b + down.b + left.b + right.b)) /
+            4.0;
+
+        final diff = lum - neighborLum;
+        // If center is significantly darker than neighbors, boost darkness (dark outline enhancement)
+        if (diff < -15) {
+          final darkMult = (1.0 - factor * 0.55).clamp(0.2, 1.0);
+          final r = (p.r * darkMult).round().clamp(0, 255);
+          final g = (p.g * darkMult).round().clamp(0, 255);
+          final b = (p.b * darkMult).round().clamp(0, 255);
+          out.setPixelRgba(x, y, r, g, b, p.a.toInt());
+        } else if (diff > 15) {
+          // If center is brighter than dark edges, keep contrast crisp
+          final brightBoost = (1.0 + factor * 0.25).clamp(1.0, 1.35);
+          final r = (p.r * brightBoost).round().clamp(0, 255);
+          final g = (p.g * brightBoost).round().clamp(0, 255);
+          final b = (p.b * brightBoost).round().clamp(0, 255);
+          out.setPixelRgba(x, y, r, g, b, p.a.toInt());
+        }
+      }
+    }
     return out;
   }
 

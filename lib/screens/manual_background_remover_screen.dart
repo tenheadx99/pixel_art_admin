@@ -1,7 +1,7 @@
 import 'dart:async';
-import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:image/image.dart' as img;
 
 import '../core/rendering/highlighted_art_preview_painter.dart';
@@ -46,7 +46,7 @@ class _ManualBackgroundRemoverScreenState
   img.Image? _processedImage;
   Uint8List? _previewBytes;
 
-  Color _selectedColor = const Color(0xFFFFFFFF);
+  final List<Color> _targetColors = [const Color(0xFFFFFFFF)];
   double _tolerance = 25.0;
   BgRemovalMode _mode = BgRemovalMode.edgeFloodFill;
   double _brushRadius = 16.0;
@@ -85,7 +85,9 @@ class _ManualBackgroundRemoverScreenState
 
     // Default to the most common corner color or white
     if (_suggestedColors.isNotEmpty) {
-      _selectedColor = _suggestedColors.first;
+      _targetColors
+        ..clear()
+        ..add(_suggestedColors.first);
     }
 
     _applyRemoval(recordHistory: false);
@@ -153,9 +155,7 @@ class _ManualBackgroundRemoverScreenState
 
     final out = _executeBgRemoval(
       source: source,
-      targetR: (_selectedColor.r * 255).round(),
-      targetG: (_selectedColor.g * 255).round(),
-      targetB: (_selectedColor.b * 255).round(),
+      targetColors: _targetColors,
       tolerance: _tolerance,
       floodFill: _mode == BgRemovalMode.edgeFloodFill,
     );
@@ -176,9 +176,7 @@ class _ManualBackgroundRemoverScreenState
 
   img.Image _executeBgRemoval({
     required img.Image source,
-    required int targetR,
-    required int targetG,
-    required int targetB,
+    required List<Color> targetColors,
     required double tolerance,
     required bool floodFill,
   }) {
@@ -190,17 +188,34 @@ class _ManualBackgroundRemoverScreenState
 
     final tolSq = tolerance * tolerance;
 
-    double distSq(img.Pixel p) {
-      final dr = p.r.toInt() - targetR;
-      final dg = p.g.toInt() - targetG;
-      final db = p.b.toInt() - targetB;
-      return (dr * dr + dg * dg + db * db).toDouble();
+    final colors = targetColors.isEmpty
+        ? [const Color(0xFFFFFFFF)]
+        : targetColors;
+
+    final targets = colors
+        .map((c) => (
+              r: (c.r * 255).round(),
+              g: (c.g * 255).round(),
+              b: (c.b * 255).round(),
+            ))
+        .toList();
+
+    double minDistanceSq(img.Pixel p) {
+      var minD = double.infinity;
+      for (final t in targets) {
+        final dr = p.r.toInt() - t.r;
+        final dg = p.g.toInt() - t.g;
+        final db = p.b.toInt() - t.b;
+        final d = (dr * dr + dg * dg + db * db).toDouble();
+        if (d < minD) minD = d;
+      }
+      return minD;
     }
 
-    bool isBackground(img.Pixel p) => distSq(p) <= tolSq;
+    bool isBackground(img.Pixel p) => minDistanceSq(p) <= tolSq;
 
     int featheredAlpha(img.Pixel p) {
-      final d = distSq(p);
+      final d = minDistanceSq(p);
       if (d <= tolSq * 0.36) return 0;
       final t = ((d - tolSq * 0.36) / (tolSq * 0.64)).clamp(0.0, 1.0);
       return (t * 255).round();
@@ -264,11 +279,12 @@ class _ManualBackgroundRemoverScreenState
     return out;
   }
 
-  void _onCanvasTapOrDrag(Offset localPos, {bool isBrush = false}) {
+  void _onCanvasTapOrDrag(Offset globalPos, {bool isBrush = false}) {
     final renderBox =
         _imageKey.currentContext?.findRenderObject() as RenderBox?;
     if (renderBox == null || _originalImage == null) return;
 
+    final localPos = renderBox.globalToLocal(globalPos);
     final size = renderBox.size;
     final imgW = _originalImage!.width;
     final imgH = _originalImage!.height;
@@ -283,6 +299,7 @@ class _ManualBackgroundRemoverScreenState
     if (isBrush && _mode == BgRemovalMode.eraserBrush) {
       _eraseAt(px, py);
     } else {
+      HapticFeedback.lightImpact();
       // Eyedropper: pick color at tapped location
       final pixel = _originalImage!.getPixel(px, py);
       final picked = Color.fromARGB(
@@ -293,10 +310,38 @@ class _ManualBackgroundRemoverScreenState
       );
 
       setState(() {
-        _selectedColor = picked;
+        if (!_targetColors.any((c) => _colorDistance(c, picked) < 12)) {
+          if (_targetColors.length >= 5) _targetColors.removeAt(0);
+          _targetColors.add(picked);
+        }
       });
       _applyRemoval();
     }
+  }
+
+  void _toggleTargetColor(Color c) {
+    HapticFeedback.selectionClick();
+    setState(() {
+      final idx = _targetColors.indexWhere((tc) => _colorDistance(tc, c) < 12);
+      if (idx >= 0) {
+        if (_targetColors.length > 1) {
+          _targetColors.removeAt(idx);
+        }
+      } else {
+        if (_targetColors.length >= 5) _targetColors.removeAt(0);
+        _targetColors.add(c);
+      }
+    });
+    _applyRemoval();
+  }
+
+  void _removeTargetColor(int index) {
+    if (_targetColors.length <= 1) return;
+    HapticFeedback.selectionClick();
+    setState(() {
+      _targetColors.removeAt(index);
+    });
+    _applyRemoval();
   }
 
   void _eraseAt(int cx, int cy) {
@@ -331,6 +376,7 @@ class _ManualBackgroundRemoverScreenState
 
   void _undo() {
     if (_undoStack.isEmpty) return;
+    HapticFeedback.selectionClick();
     final previous = _undoStack.removeLast();
     setState(() {
       _previewBytes = previous;
@@ -340,9 +386,15 @@ class _ManualBackgroundRemoverScreenState
 
   void _reset() {
     if (_originalImage == null) return;
+    HapticFeedback.selectionClick();
     _undoStack.clear();
     setState(() {
       _tolerance = 25.0;
+      _targetColors
+        ..clear()
+        ..add(_suggestedColors.isNotEmpty
+            ? _suggestedColors.first
+            : const Color(0xFFFFFFFF));
       _processedImage = img.Image.from(_originalImage!);
       _previewBytes = widget.imageBytes;
     });
@@ -350,6 +402,7 @@ class _ManualBackgroundRemoverScreenState
   }
 
   void _saveAndApply() {
+    HapticFeedback.selectionClick();
     final result = _previewBytes ?? widget.imageBytes;
     Navigator.of(context).pop(result);
   }
@@ -415,14 +468,14 @@ class _ManualBackgroundRemoverScreenState
                       child: GestureDetector(
                         onTapDown: (details) {
                           _onCanvasTapOrDrag(
-                            details.localPosition,
+                            details.globalPosition,
                             isBrush: _mode == BgRemovalMode.eraserBrush,
                           );
                         },
                         onPanUpdate: (details) {
                           if (_mode == BgRemovalMode.eraserBrush) {
                             _onCanvasTapOrDrag(
-                              details.localPosition,
+                              details.globalPosition,
                               isBrush: true,
                             );
                           }
@@ -614,28 +667,114 @@ class _ManualBackgroundRemoverScreenState
 
                     // Color Picker Swatches (when not in pure eraser brush mode)
                     if (_mode != BgRemovalMode.eraserBrush) ...[
+                      // Active Target Colors (Multi-color support for gradients)
                       Row(
                         children: [
-                          // Active Selected Color
-                          Container(
-                            width: 28,
-                            height: 28,
-                            decoration: BoxDecoration(
-                              color: _selectedColor,
-                              shape: BoxShape.circle,
-                              border: Border.all(
-                                color: scheme.outline,
-                                width: 2,
-                              ),
-                            ),
-                          ),
-                          const SizedBox(width: 8),
                           Text(
-                            'Target Color:',
+                            'Target Color(s):',
                             style: Theme.of(context)
                                 .textTheme
                                 .labelMedium
-                                ?.copyWith(fontWeight: FontWeight.w600),
+                                ?.copyWith(fontWeight: FontWeight.w700),
+                          ),
+                          const SizedBox(width: 6),
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                                horizontal: 6, vertical: 2),
+                            decoration: BoxDecoration(
+                              color: scheme.surfaceContainerHighest,
+                              borderRadius: BorderRadius.circular(8),
+                            ),
+                            child: Text(
+                              '${_targetColors.length}',
+                              style: TextStyle(
+                                fontSize: 10,
+                                fontWeight: FontWeight.bold,
+                                color: scheme.primary,
+                              ),
+                            ),
+                          ),
+                          const Spacer(),
+                          Text(
+                            'Tap image to add',
+                            style: TextStyle(
+                              fontSize: 10,
+                              color: scheme.onSurfaceVariant,
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 6),
+                      SingleChildScrollView(
+                        scrollDirection: Axis.horizontal,
+                        child: Row(
+                          children: [
+                            for (var i = 0; i < _targetColors.length; i++) ...[
+                              Container(
+                                margin: const EdgeInsets.only(right: 6),
+                                padding: const EdgeInsets.fromLTRB(6, 4, 4, 4),
+                                decoration: BoxDecoration(
+                                  color: scheme.surfaceContainerHighest
+                                      .withValues(alpha: 0.5),
+                                  borderRadius: BorderRadius.circular(16),
+                                  border: Border.all(
+                                    color: scheme.outlineVariant
+                                        .withValues(alpha: 0.6),
+                                  ),
+                                ),
+                                child: Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    Container(
+                                      width: 14,
+                                      height: 14,
+                                      decoration: BoxDecoration(
+                                        color: _targetColors[i],
+                                        shape: BoxShape.circle,
+                                        border: Border.all(
+                                          color: scheme.outline,
+                                          width: 1,
+                                        ),
+                                      ),
+                                    ),
+                                    const SizedBox(width: 4),
+                                    Text(
+                                      '#${(_targetColors[i].r * 255).round().toRadixString(16).padLeft(2, '0').toUpperCase()}'
+                                      '${(_targetColors[i].g * 255).round().toRadixString(16).padLeft(2, '0').toUpperCase()}'
+                                      '${(_targetColors[i].b * 255).round().toRadixString(16).padLeft(2, '0').toUpperCase()}',
+                                      style: const TextStyle(
+                                        fontSize: 10,
+                                        fontWeight: FontWeight.w600,
+                                      ),
+                                    ),
+                                    if (_targetColors.length > 1) ...[
+                                      const SizedBox(width: 2),
+                                      GestureDetector(
+                                        onTap: () => _removeTargetColor(i),
+                                        child: Icon(
+                                          Icons.close_rounded,
+                                          size: 14,
+                                          color: scheme.onSurfaceVariant,
+                                        ),
+                                      ),
+                                    ],
+                                  ],
+                                ),
+                              ),
+                            ],
+                          ],
+                        ),
+                      ),
+                      const SizedBox(height: 6),
+
+                      // Quick-pick Corner Swatches
+                      Row(
+                        children: [
+                          Text(
+                            'Quick Picks:',
+                            style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                                  color: scheme.onSurfaceVariant,
+                                ),
                           ),
                           const SizedBox(width: 6),
                           Expanded(
@@ -645,10 +784,7 @@ class _ManualBackgroundRemoverScreenState
                                 children: [
                                   for (final c in _suggestedColors)
                                     GestureDetector(
-                                      onTap: () {
-                                        setState(() => _selectedColor = c);
-                                        _applyRemoval();
-                                      },
+                                      onTap: () => _toggleTargetColor(c),
                                       child: Container(
                                         margin: const EdgeInsets.only(right: 6),
                                         width: 24,
@@ -657,12 +793,26 @@ class _ManualBackgroundRemoverScreenState
                                           color: c,
                                           shape: BoxShape.circle,
                                           border: Border.all(
-                                            color: _selectedColor == c
+                                            color: _targetColors.any((tc) =>
+                                                    _colorDistance(tc, c) < 12)
                                                 ? scheme.primary
                                                 : scheme.outlineVariant,
-                                            width: _selectedColor == c ? 2 : 1,
+                                            width: _targetColors.any((tc) =>
+                                                    _colorDistance(tc, c) < 12)
+                                                ? 2.5
+                                                : 1,
                                           ),
                                         ),
+                                        child: _targetColors.any(
+                                                (tc) => _colorDistance(tc, c) < 12)
+                                            ? Icon(
+                                                Icons.check_rounded,
+                                                size: 14,
+                                                color: c.computeLuminance() > 0.5
+                                                    ? Colors.black
+                                                    : Colors.white,
+                                              )
+                                            : null,
                                       ),
                                     ),
                                 ],

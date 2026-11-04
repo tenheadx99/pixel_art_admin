@@ -164,6 +164,7 @@ class _ArtworkCreatorScreenState extends State<ArtworkCreatorScreen> {
   double _bgTolerance = 25.0;
   DitherMode _ditherMode = DitherMode.none;
   double _ditherIntensity = 0.8;
+  double _outlineBoost = 0.0;
   bool _deduplicateColors = true;
   double _deduplicateThreshold = ConverterService.defaultSimilarColorThreshold;
 
@@ -390,6 +391,7 @@ class _ArtworkCreatorScreenState extends State<ArtworkCreatorScreen> {
       removeWhiteBackground: _removeWhiteBg,
       floodFillBackground: _floodFillBg,
       bgTolerance: _bgTolerance,
+      outlineBoost: _outlineBoost,
       ditherMode: _ditherMode,
       ditherIntensity: _ditherIntensity,
       deduplicateColors: _deduplicateColors,
@@ -487,6 +489,7 @@ class _ArtworkCreatorScreenState extends State<ArtworkCreatorScreen> {
   void _onSwatchTap(int number) {
     final preview = _preview;
     if (preview == null) return;
+    HapticFeedback.selectionClick();
     if (_mergeMode && _selectedColor != null) {
       if (number == _selectedColor) {
         setState(() => _mergeMode = false); // Cancel merge
@@ -1838,6 +1841,30 @@ class _ArtworkCreatorScreenState extends State<ArtworkCreatorScreen> {
             ),
           ),
         ],
+        const SizedBox(height: 8),
+        _sliderRow(
+          context,
+          label: 'Outline boost (sharp edges)',
+          value: '${(_outlineBoost * 100).round()}%',
+          onReset: _outlineBoost == 0.0
+              ? null
+              : () {
+                  HapticFeedback.selectionClick();
+                  setState(() => _outlineBoost = 0.0);
+                  _scheduleConvert();
+                },
+          slider: Slider(
+            value: _outlineBoost,
+            min: 0.0,
+            max: 1.0,
+            divisions: 10,
+            label: '${(_outlineBoost * 100).round()}%',
+            onChanged: (v) {
+              setState(() => _outlineBoost = v);
+              _scheduleConvert();
+            },
+          ),
+        ),
         const SizedBox(height: 12),
         SwitchListTile(
           contentPadding: EdgeInsets.zero,
@@ -2538,41 +2565,59 @@ class _ArtworkCreatorScreenState extends State<ArtworkCreatorScreen> {
                       constraints.maxWidth,
                       isMobile ? 280.0 : 380.0,
                     );
-                    return Tooltip(
-                      message: 'Tap to view enlarged preview',
-                      child: InkWell(
-                        borderRadius: BorderRadius.circular(12),
-                        onTap: () => ArtworkPreviewDialog.show(
-                          context,
-                          art: preview,
-                          gemStyle: flavor.gemStyle,
-                          subtitle: 'Live Conversion Preview',
-                          referenceBytes: _current?.bytes,
+                    return ClipRRect(
+                      borderRadius: BorderRadius.circular(12),
+                      child: Container(
+                        decoration: BoxDecoration(
+                          borderRadius: BorderRadius.circular(12),
+                          border: Border.all(
+                            color: scheme.outlineVariant.withValues(alpha: 0.5),
+                          ),
                         ),
                         child: Stack(
                           children: [
-                            AnimatedOpacity(
-                              opacity: _converting ? 0.55 : 1,
-                              duration: const Duration(milliseconds: 150),
-                              child: ArtPreview(
-                                art: preview,
-                                gemStyle: flavor.gemStyle,
-                                size: size,
-                                highlightedColor: _selectedColor,
-                                overlay: _buildGridNumbersOverlay(preview),
+                            InteractiveViewer(
+                              minScale: 1.0,
+                              maxScale: 4.0,
+                              clipBehavior: Clip.hardEdge,
+                              child: AnimatedOpacity(
+                                opacity: _converting ? 0.55 : 1,
+                                duration: const Duration(milliseconds: 150),
+                                child: ArtPreview(
+                                  art: preview,
+                                  gemStyle: flavor.gemStyle,
+                                  size: size,
+                                  highlightedColor: _selectedColor,
+                                  overlay: _buildGridNumbersOverlay(preview),
+                                ),
                               ),
                             ),
                             Positioned(
                               right: 8,
                               bottom: 8,
-                              child: Container(
-                                padding: const EdgeInsets.all(6),
-                                decoration: const BoxDecoration(
-                                  color: Colors.black54,
-                                  shape: BoxShape.circle,
+                              child: Tooltip(
+                                message: 'Enlarge in full dialog',
+                                child: InkWell(
+                                  onTap: () => ArtworkPreviewDialog.show(
+                                    context,
+                                    art: preview,
+                                    gemStyle: flavor.gemStyle,
+                                    subtitle: 'Live Conversion Preview',
+                                    referenceBytes: _current?.bytes,
+                                  ),
+                                  child: Container(
+                                    padding: const EdgeInsets.all(6),
+                                    decoration: const BoxDecoration(
+                                      color: Colors.black54,
+                                      shape: BoxShape.circle,
+                                    ),
+                                    child: const Icon(
+                                      Icons.fullscreen_rounded,
+                                      color: Colors.white,
+                                      size: 18,
+                                    ),
+                                  ),
                                 ),
-                                child: const Icon(Icons.zoom_in_rounded,
-                                    color: Colors.white, size: 20),
                               ),
                             ),
                           ],
@@ -2599,6 +2644,39 @@ class _ArtworkCreatorScreenState extends State<ArtworkCreatorScreen> {
                         '${preview.partsX}×${preview.partsY} split'),
                 ],
               ),
+              if (ConverterService.countOrphanPixels(preview) > 0) ...[
+                const SizedBox(height: 8),
+                Center(
+                  child: ActionChip(
+                    avatar: const Icon(Icons.auto_fix_high_rounded,
+                        size: 15, color: Colors.deepOrange),
+                    backgroundColor: Colors.amber.shade50,
+                    side: BorderSide(
+                        color: Colors.amber.shade700.withValues(alpha: 0.6)),
+                    label: Text(
+                      'Auto-Clean ${ConverterService.countOrphanPixels(preview)} Orphan(s)',
+                      style: TextStyle(
+                        fontSize: 11,
+                        fontWeight: FontWeight.bold,
+                        color: Colors.brown.shade900,
+                      ),
+                    ),
+                    onPressed: () {
+                      HapticFeedback.mediumImpact();
+                      final count =
+                          ConverterService.countOrphanPixels(preview);
+                      _cleanOrphanPixels();
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        SnackBar(
+                          content: Text(
+                              'Auto-cleaned $count orphan pixel(s) into neighboring colors'),
+                          duration: const Duration(seconds: 2),
+                        ),
+                      );
+                    },
+                  ),
+                ),
+              ],
               _buildPlayabilityAuditCard(context, preview),
               _buildPaletteStudioSection(context, preview),
             ],
@@ -3330,7 +3408,10 @@ class _ArtworkCreatorScreenState extends State<ArtworkCreatorScreen> {
                     Expanded(
                       flex: 3,
                       child: FilledButton.icon(
-                        onPressed: () => setState(() => _mobileTabIndex = 1),
+                        onPressed: () {
+                          HapticFeedback.selectionClick();
+                          setState(() => _mobileTabIndex = 1);
+                        },
                         icon: const Icon(Icons.arrow_forward_rounded, size: 16),
                         label: const Text(
                           'Next: Settings ➔',
@@ -3348,7 +3429,10 @@ class _ArtworkCreatorScreenState extends State<ArtworkCreatorScreen> {
                         ),
                         onPressed: (_queue.isEmpty || _converting || _publishing)
                             ? null
-                            : _publishAll,
+                            : () {
+                                HapticFeedback.mediumImpact();
+                                _publishAll();
+                              },
                         child: Text(
                           'Publish to ${flavor.displayName}',
                           overflow: TextOverflow.ellipsis,
@@ -3362,14 +3446,20 @@ class _ArtworkCreatorScreenState extends State<ArtworkCreatorScreen> {
                 Row(
                   children: [
                     OutlinedButton.icon(
-                      onPressed: () => setState(() => _mobileTabIndex = 0),
+                      onPressed: () {
+                        HapticFeedback.selectionClick();
+                        setState(() => _mobileTabIndex = 0);
+                      },
                       icon: const Icon(Icons.arrow_back_rounded, size: 16),
                       label: const Text('Back'),
                     ),
                     const SizedBox(width: 8),
                     Expanded(
                       child: FilledButton.icon(
-                        onPressed: () => setState(() => _mobileTabIndex = 2),
+                        onPressed: () {
+                          HapticFeedback.selectionClick();
+                          setState(() => _mobileTabIndex = 2);
+                        },
                         icon: const Icon(Icons.arrow_forward_rounded, size: 16),
                         label: const Text(
                           'Next: Publish ➔',
@@ -3383,7 +3473,10 @@ class _ArtworkCreatorScreenState extends State<ArtworkCreatorScreen> {
                 Row(
                   children: [
                     OutlinedButton.icon(
-                      onPressed: () => setState(() => _mobileTabIndex = 1),
+                      onPressed: () {
+                        HapticFeedback.selectionClick();
+                        setState(() => _mobileTabIndex = 1);
+                      },
                       icon: const Icon(Icons.arrow_back_rounded, size: 16),
                       label: const Text('Back'),
                     ),
@@ -3506,8 +3599,10 @@ class _ArtworkCreatorScreenState extends State<ArtworkCreatorScreen> {
                         ),
                       ],
                       selected: {_mobileTabIndex},
-                      onSelectionChanged: (s) =>
-                          setState(() => _mobileTabIndex = s.first),
+                      onSelectionChanged: (s) {
+                        HapticFeedback.selectionClick();
+                        setState(() => _mobileTabIndex = s.first);
+                      },
                     ),
                   ),
                 ],
@@ -3515,53 +3610,78 @@ class _ArtworkCreatorScreenState extends State<ArtworkCreatorScreen> {
             ),
           ),
           Expanded(
-            child: ListView(
-              padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
-              children: [
-                if (_mobileTabIndex == 0) ...[
-                  _imagesSection(context),
-                  const SizedBox(height: 12),
-                  _previewPanel(context, isMobile: true),
-                  const SizedBox(height: 12),
-                  FilledButton.icon(
-                    onPressed: () => setState(() => _mobileTabIndex = 1),
-                    icon: const Icon(Icons.arrow_forward_rounded, size: 16),
-                    label: const Text('Next: Tune Settings ➔'),
-                  ),
-                ] else if (_mobileTabIndex == 1) ...[
-                  _buildMobileTuningMiniPreview(context),
-                  _conversionSection(context),
-                  const SizedBox(height: 12),
-                  Row(
-                    children: [
-                      Expanded(
-                        child: OutlinedButton.icon(
-                          onPressed: () => setState(() => _mobileTabIndex = 0),
-                          icon: const Icon(Icons.arrow_back_rounded, size: 16),
-                          label: const Text('⬅ Back to Art'),
+            child: GestureDetector(
+              behavior: HitTestBehavior.translucent,
+              onHorizontalDragEnd: (details) {
+                final velocity = details.primaryVelocity ?? 0;
+                if (velocity < -250 && _mobileTabIndex < 2) {
+                  HapticFeedback.selectionClick();
+                  setState(() => _mobileTabIndex++);
+                } else if (velocity > 250 && _mobileTabIndex > 0) {
+                  HapticFeedback.selectionClick();
+                  setState(() => _mobileTabIndex--);
+                }
+              },
+              child: ListView(
+                padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
+                children: [
+                  if (_mobileTabIndex == 0) ...[
+                    _imagesSection(context),
+                    const SizedBox(height: 12),
+                    _previewPanel(context, isMobile: true),
+                    const SizedBox(height: 12),
+                    FilledButton.icon(
+                      onPressed: () {
+                        HapticFeedback.selectionClick();
+                        setState(() => _mobileTabIndex = 1);
+                      },
+                      icon: const Icon(Icons.arrow_forward_rounded, size: 16),
+                      label: const Text('Next: Tune Settings ➔'),
+                    ),
+                  ] else if (_mobileTabIndex == 1) ...[
+                    _buildMobileTuningMiniPreview(context),
+                    _conversionSection(context),
+                    const SizedBox(height: 12),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: OutlinedButton.icon(
+                            onPressed: () {
+                              HapticFeedback.selectionClick();
+                              setState(() => _mobileTabIndex = 0);
+                            },
+                            icon: const Icon(Icons.arrow_back_rounded, size: 16),
+                            label: const Text('⬅ Back to Art'),
+                          ),
                         ),
-                      ),
-                      const SizedBox(width: 8),
-                      Expanded(
-                        child: FilledButton.icon(
-                          onPressed: () => setState(() => _mobileTabIndex = 2),
-                          icon: const Icon(Icons.arrow_forward_rounded, size: 16),
-                          label: const Text('Next: Catalog & Publish ➔'),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: FilledButton.icon(
+                            onPressed: () {
+                              HapticFeedback.selectionClick();
+                              setState(() => _mobileTabIndex = 2);
+                            },
+                            icon: const Icon(Icons.arrow_forward_rounded, size: 16),
+                            label: const Text('Next: Catalog & Publish ➔'),
+                          ),
                         ),
-                      ),
-                    ],
-                  ),
-                ] else ...[
-                  _buildMobilePublishSummary(context),
-                  _publishSection(context, showButtons: false),
-                  const SizedBox(height: 12),
-                  OutlinedButton.icon(
-                    onPressed: () => setState(() => _mobileTabIndex = 1),
-                    icon: const Icon(Icons.arrow_back_rounded, size: 16),
-                    label: const Text('⬅ Back to Settings'),
-                  ),
+                      ],
+                    ),
+                  ] else ...[
+                    _buildMobilePublishSummary(context),
+                    _publishSection(context, showButtons: false),
+                    const SizedBox(height: 12),
+                    OutlinedButton.icon(
+                      onPressed: () {
+                        HapticFeedback.selectionClick();
+                        setState(() => _mobileTabIndex = 1);
+                      },
+                      icon: const Icon(Icons.arrow_back_rounded, size: 16),
+                      label: const Text('⬅ Back to Settings'),
+                    ),
+                  ],
                 ],
-              ],
+              ),
             ),
           ),
           if (_queue.isNotEmpty) _mobilePublishBar(context),

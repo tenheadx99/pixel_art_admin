@@ -25,6 +25,7 @@ class _PromotedAppsScreenState extends State<PromotedAppsScreen> {
     int order = 0;
     for (final flavor in kFlavors) {
       String? badge;
+      if (flavor.id == 'bead') badge = 'NEW';
       if (flavor.id == 'stitch') badge = 'NEW';
       if (flavor.id == 'anime' || flavor.id == 'diamond') badge = 'HOT';
       if (flavor.id == 'devotional') badge = 'POPULAR';
@@ -36,6 +37,7 @@ class _PromotedAppsScreenState extends State<PromotedAppsScreen> {
         'diamond' => 'Sparkling diamond painting by number',
         'bible' => 'Inspirational Bible verse color by number',
         'stitch' => 'Relaxing cross stitch embroidery patterns',
+        'bead' => 'Fun fuse beads & pegboard color by number',
         _ => 'Classic pixel art color by number',
       };
 

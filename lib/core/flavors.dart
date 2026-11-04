@@ -75,6 +75,13 @@ const List<Flavor> kFlavors = [
     admobAppId: 'ca-app-pub-7469053965996793~3461430873',
     brandColor: Color(0xFFC2185B),
   ),
+  Flavor(
+    id: 'bead',
+    displayName: 'Bead Art',
+    androidAppId: 'com.tenhead.beadart',
+    admobAppId: 'ca-app-pub-7469053965996793~6638258557',
+    brandColor: Color(0xFF00B4D8),
+  ),
 ];
 
 Flavor flavorById(String id) => kFlavors.firstWhere(

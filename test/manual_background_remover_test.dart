@@ -126,6 +126,73 @@ void main() {
       expect(centerPixel.a, greaterThanOrEqualTo(128));
       expect(centerPixel.b, greaterThan(150));
     });
+
+    testWidgets('4. Multi-color background selection strips multiple target colors',
+        (tester) async {
+      // 32x32 image with white top half and green bottom half, with blue subject in center
+      final image = img.Image(width: 32, height: 32);
+      img.fill(image, color: img.ColorRgb8(255, 255, 255)); // white top
+      for (var y = 16; y < 32; y++) {
+        for (var x = 0; x < 32; x++) {
+          image.setPixelRgba(x, y, 0, 200, 0, 255); // green bottom
+        }
+      }
+      // Blue subject in center (12..20)
+      for (var y = 12; y < 20; y++) {
+        for (var x = 12; x < 20; x++) {
+          image.setPixelRgba(x, y, 30, 100, 200, 255);
+        }
+      }
+      final testBytes = Uint8List.fromList(img.encodePng(image));
+      Uint8List? returnedBytes;
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Builder(
+            builder: (context) => ElevatedButton(
+              onPressed: () async {
+                returnedBytes = await Navigator.of(context).push<Uint8List>(
+                  MaterialPageRoute(
+                    builder: (_) => ManualBackgroundRemoverScreen(
+                      imageBytes: testBytes,
+                      imageName: 'two_tone_bg.png',
+                    ),
+                  ),
+                );
+              },
+              child: const Text('Open'),
+            ),
+          ),
+        ),
+      );
+
+      await tester.tap(find.text('Open'));
+      await tester.pumpAndSettle();
+
+      // Tap on the green suggested color swatch to add it to target colors
+      final greenChip = find.byWidgetPredicate((w) =>
+          w is Container &&
+          w.decoration is BoxDecoration &&
+          (w.decoration as BoxDecoration).color == const Color(0xFF00C800));
+      expect(greenChip, findsOneWidget);
+      await tester.tap(greenChip);
+      await tester.pumpAndSettle();
+
+      // Tap Apply
+      await tester.tap(find.widgetWithText(FilledButton, 'Apply'));
+      await tester.pumpAndSettle();
+
+      expect(returnedBytes, isNotNull);
+      final decoded = img.decodeImage(returnedBytes!)!;
+
+      // Top white pixel is transparent
+      expect(decoded.getPixel(2, 2).a, lessThan(128));
+      // Bottom green pixel is also transparent
+      expect(decoded.getPixel(2, 30).a, lessThan(128));
+      // Center blue pixel remains intact
+      expect(decoded.getPixel(15, 15).a, greaterThanOrEqualTo(128));
+      expect(decoded.getPixel(15, 15).b, greaterThan(150));
+    });
   });
 }
 

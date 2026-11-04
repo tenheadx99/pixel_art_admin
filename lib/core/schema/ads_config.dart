@@ -68,6 +68,18 @@ class AdsConfig {
       interstitialMinSessionS: 120,
       appOpenCooldownS: 14400,
     ),
+    'bead': AdsConfig(
+      showAds: true,
+      bannerAdUnitId: 'ca-app-pub-7469053965996793/7511066180',
+      interstitialAdUnitId: 'ca-app-pub-7469053965996793/1102860845',
+      rewardedAdUnitId: 'ca-app-pub-7469053965996793/4133093722',
+      rewardedInterstitialAdUnitId: 'ca-app-pub-7469053965996793/6759257064',
+      nativeAdUnitId: 'ca-app-pub-7469053965996793/4614730448',
+      appOpenAdUnitId: 'ca-app-pub-7469053965996793/7585253572',
+      interstitialCooldownS: 90,
+      interstitialMinSessionS: 120,
+      appOpenCooldownS: 14400,
+    ),
     'diamond': AdsConfig(
       showAds: true,
       bannerAdUnitId: 'ca-app-pub-7469053965996793/7042328094',

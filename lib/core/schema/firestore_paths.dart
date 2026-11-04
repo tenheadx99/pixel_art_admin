@@ -38,6 +38,9 @@ class FirestorePaths {
   static String pushCampaignsCol(String flavorId) =>
       '$root/$flavorId/push_campaigns';
 
+  /// Registered artwork categories (doc id = category id slug).
+  static String categoriesCol(String flavorId) => '$root/$flavorId/categories';
+
   /// Remote artwork ids are prefixed so they can never collide with bundled
   /// ids (which also keeps the app's per-art SharedPreferences keys stable).
   static const String remoteArtIdPrefix = 'rmt_';
