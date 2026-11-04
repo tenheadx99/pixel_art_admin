@@ -224,3 +224,4 @@ class CategoryService {
     return sorted.length;
   }
 }
+

@@ -16,6 +16,7 @@ import '../state/admin_state.dart';
 import 'artwork_editor_screen.dart';
 import '../widgets/art_preview.dart';
 import '../widgets/artwork_preview_dialog.dart';
+import '../widgets/category_dropdown_field.dart';
 import '../widgets/copy_artwork_dialog.dart';
 
 
@@ -156,6 +157,65 @@ class _ArtworkListScreenState extends State<ArtworkListScreen> {
           remoteFields: {
             for (final entry in selectedEntries.where((e) => !e.isBundled))
               entry.art.id: {'isPremium': premium},
+          },
+        ));
+    setState(() => _selectedArtIds.clear());
+  }
+
+  Future<void> _bulkSetCategory() async {
+    final selectedEntries =
+        _entries?.where((e) => _selectedArtIds.contains(e.art.id)).toList() ?? [];
+    if (selectedEntries.isEmpty) return;
+
+    final controller =
+        TextEditingController(text: selectedEntries.first.category);
+    final targetCategory = await showDialog<String>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: Text('Change Category (${selectedEntries.length} items)'),
+        content: SizedBox(
+          width: 380,
+          child: CategoryDropdownField(
+            controller: controller,
+            autofocus: true,
+            labelText: 'Target Category',
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(context, controller.text.trim()),
+            child: const Text('Apply to All'),
+          ),
+        ],
+      ),
+    );
+
+    if (targetCategory == null || targetCategory.isEmpty) return;
+    final catalog = context.read<CatalogService>();
+
+    await _run(() => catalog.applyBulk(
+          _flavorId,
+          overrides: [
+            for (final entry in selectedEntries.where((e) => e.isBundled))
+              ArtworkOverride(
+                artId: entry.art.id,
+                hidden: entry.override?.hidden,
+                isPremium: entry.override?.isPremium,
+                diamondCost: entry.override?.diamondCost,
+                category: targetCategory == entry.art.category
+                    ? null
+                    : targetCategory,
+                sortOrder: entry.override?.sortOrder,
+                tag: entry.override?.tag,
+              ),
+          ],
+          remoteFields: {
+            for (final entry in selectedEntries.where((e) => !e.isBundled))
+              entry.art.id: {'category': targetCategory},
           },
         ));
     setState(() => _selectedArtIds.clear());
@@ -338,15 +398,15 @@ class _ArtworkListScreenState extends State<ArtworkListScreen> {
       context: context,
       builder: (context) => AlertDialog(
         title: Text('Category — ${entry.art.name}'),
-        content: TextField(
-          controller: controller,
-          autofocus: true,
-          decoration: InputDecoration(
+        content: SizedBox(
+          width: 380,
+          child: CategoryDropdownField(
+            controller: controller,
+            autofocus: true,
             labelText: 'Category',
             helperText: entry.isBundled
                 ? 'Bundled value: ${entry.art.category}'
                 : null,
-            border: const OutlineInputBorder(),
           ),
         ),
         actions: [
@@ -1576,6 +1636,13 @@ class _ArtworkListScreenState extends State<ArtworkListScreen> {
                       onPressed: _selectedArtIds.isEmpty || _busy
                           ? null
                           : () => _bulkSetPremium(true),
+                    ),
+                    OutlinedButton.icon(
+                      icon: const Icon(Icons.category_rounded, size: 16),
+                      label: const Text('Change Category'),
+                      onPressed: _selectedArtIds.isEmpty || _busy
+                          ? null
+                          : _bulkSetCategory,
                     ),
                     OutlinedButton.icon(
                       icon: const Icon(Icons.copy_all_rounded,

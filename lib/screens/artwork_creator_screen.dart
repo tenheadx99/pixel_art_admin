@@ -18,6 +18,7 @@ import '../state/admin_state.dart';
 import '../core/flavors.dart';
 import '../widgets/art_preview.dart';
 import '../widgets/artwork_preview_dialog.dart';
+import '../widgets/category_dropdown_field.dart';
 import '../widgets/color_picker_dialog.dart';
 import '../widgets/curtain_compare_slider.dart';
 import '../widgets/flavor_icon.dart';
@@ -1914,14 +1915,9 @@ class _ArtworkCreatorScreenState extends State<ArtworkCreatorScreen> {
       icon: Icons.rocket_launch_rounded,
       title: 'Catalog details & publish',
       children: [
-        TextField(
+        CategoryDropdownField(
           controller: _category,
-          decoration: const InputDecoration(
-            labelText: 'Category (whole batch)',
-            prefixIcon: Icon(Icons.folder_rounded),
-            border: OutlineInputBorder(),
-            isDense: true,
-          ),
+          labelText: 'Category (whole batch)',
           onChanged: (v) {
             if (_preview != null) {
               setState(() {

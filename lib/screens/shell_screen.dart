@@ -10,6 +10,7 @@ import 'announcement_screen.dart';
 import 'app_config_screen.dart';
 import 'artwork_creator_screen.dart';
 import 'artwork_list_screen.dart';
+import 'category_manager_screen.dart';
 import 'daily_schedule_screen.dart';
 import 'dashboard_screen.dart';
 import 'economy_screen.dart';
@@ -47,6 +48,7 @@ class _ShellScreenState extends State<ShellScreen> {
       items: [
         (index: 1, icon: Icons.photo_library_rounded, label: 'Artworks', badge: ''),
         (index: 2, icon: Icons.auto_awesome_rounded, label: 'Creator Studio', badge: ''),
+        (index: 11, icon: Icons.category_rounded, label: 'Categories', badge: ''),
         (index: 3, icon: Icons.today_rounded, label: 'Daily Schedule', badge: ''),
       ],
     ),
@@ -105,6 +107,7 @@ class _ShellScreenState extends State<ShellScreen> {
         7 => const AnnouncementScreen(),
         8 => const NotificationsScreen(),
         9 => const PromotedAppsScreen(),
+        11 => const CategoryManagerScreen(),
         _ => const AppConfigScreen(),
       },
     );

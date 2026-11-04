@@ -809,10 +809,17 @@ class _DashboardScreenState extends State<DashboardScreen> {
                             fontWeight: FontWeight.bold, fontSize: 14),
                       ),
                       const Spacer(),
-                      Text(
-                        '${d.categoryCounts.length} Categories',
-                        style: theme.textTheme.bodySmall?.copyWith(fontSize: 11),
-                      ),
+                      if (widget.onNavigate != null)
+                        TextButton.icon(
+                          onPressed: () => widget.onNavigate?.call(11),
+                          icon: const Icon(Icons.arrow_forward_rounded, size: 14),
+                          label: const Text('Manage', style: TextStyle(fontSize: 12)),
+                        )
+                      else
+                        Text(
+                          '${d.categoryCounts.length} Categories',
+                          style: theme.textTheme.bodySmall?.copyWith(fontSize: 11),
+                        ),
                     ],
                   ),
             const SizedBox(height: 14),

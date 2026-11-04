@@ -190,3 +190,4 @@ class CategoryItem {
   String toString() =>
       'CategoryItem(id: $id, name: $name, iconEmoji: $iconEmoji, sortOrder: $sortOrder, isActive: $isActive)';
 }
+

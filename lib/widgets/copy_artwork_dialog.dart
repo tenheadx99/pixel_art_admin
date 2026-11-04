@@ -3,6 +3,7 @@ import 'package:provider/provider.dart';
 
 import '../core/flavors.dart';
 import '../services/catalog_service.dart';
+import 'category_dropdown_field.dart';
 import 'flavor_icon.dart';
 
 /// Modal dialog allowing the admin to copy one or more artworks
@@ -382,17 +383,11 @@ class _CopyArtworkDialogState extends State<CopyArtworkDialog> {
                     ),
                     if (!_keepOriginalCategory) ...[
                       const SizedBox(height: 8),
-                      TextField(
+                      CategoryDropdownField(
                         controller: _categoryController,
                         enabled: !_copying,
-                        decoration: const InputDecoration(
-                          labelText: 'Custom Target Category',
-                          hintText: 'e.g. Animals, Mandala, Featured...',
-                          isDense: true,
-                          border: OutlineInputBorder(),
-                          prefixIcon:
-                              Icon(Icons.category_rounded, size: 18),
-                        ),
+                        labelText: 'Custom Target Category',
+                        hintText: 'e.g. Animals, Mandala, Featured...',
                       ),
                     ],
                   ],
