@@ -175,8 +175,12 @@ class PixelArt {
       (k, v) => MapEntry(int.parse(k), Color(int.parse(v.toString()))),
     );
 
+    final rawId = (json['id'] as String?)?.isNotEmpty == true
+        ? json['id'] as String
+        : (json['artId'] as String? ?? '');
+
     return PixelArt(
-      id: json['id'] as String,
+      id: rawId,
       name: json['name'] as String,
       gridWidth: width,
       gridHeight: height,

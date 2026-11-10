@@ -14,6 +14,7 @@ import 'category_manager_screen.dart';
 import 'daily_schedule_screen.dart';
 import 'dashboard_screen.dart';
 import 'economy_screen.dart';
+import 'home_layout_preview_screen.dart';
 import 'notifications_screen.dart';
 import 'promoted_apps_screen.dart';
 import 'vip_subscription_screen.dart';
@@ -46,6 +47,7 @@ class _ShellScreenState extends State<ShellScreen> {
     _NavSection(
       header: 'CATALOG & ART',
       items: [
+        (index: 12, icon: Icons.preview_rounded, label: 'Home & Shelves Layout', badge: 'NEW'),
         (index: 1, icon: Icons.photo_library_rounded, label: 'Artworks', badge: ''),
         (index: 2, icon: Icons.auto_awesome_rounded, label: 'Creator Studio', badge: ''),
         (index: 11, icon: Icons.category_rounded, label: 'Categories', badge: ''),
@@ -108,6 +110,7 @@ class _ShellScreenState extends State<ShellScreen> {
         8 => const NotificationsScreen(),
         9 => const PromotedAppsScreen(),
         11 => const CategoryManagerScreen(),
+        12 => const HomeLayoutPreviewScreen(),
         _ => const AppConfigScreen(),
       },
     );

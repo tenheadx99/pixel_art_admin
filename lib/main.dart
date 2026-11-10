@@ -12,6 +12,7 @@ import 'services/admin_auth_service.dart';
 import 'services/catalog_service.dart';
 import 'services/category_service.dart';
 import 'services/config_service.dart';
+import 'services/home_layout_service.dart';
 import 'services/push_notification_service.dart';
 import 'state/admin_state.dart';
 
@@ -110,6 +111,11 @@ class AdminApp extends StatelessWidget {
         Provider(create: (_) => CatalogService()),
         Provider(
           create: (ctx) => CategoryService(
+            catalogService: ctx.read<CatalogService>(),
+          ),
+        ),
+        Provider(
+          create: (ctx) => HomeLayoutService(
             catalogService: ctx.read<CatalogService>(),
           ),
         ),

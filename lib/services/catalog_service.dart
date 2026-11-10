@@ -130,7 +130,7 @@ class CatalogService {
           manifestIndex: (d.data()['manifestIndex'] as num?)?.toInt() ?? 0,
           override: overrides[d.id],
         ),
-      for (final remote in remoteSnap.docs.map((d) => RemoteArtwork.fromMap(d.data())))
+      for (final remote in remoteSnap.docs.map((d) => RemoteArtwork.fromMap({...d.data(), 'id': d.data()['id'] ?? d.id})))
         CatalogEntry(
           art: remote.art,
           isBundled: false,
