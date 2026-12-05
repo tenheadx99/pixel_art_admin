@@ -5,6 +5,7 @@ import '../core/flavors.dart';
 import '../services/admin_auth_service.dart';
 import '../state/admin_state.dart';
 import '../widgets/flavor_icon.dart';
+import 'achievements_config_screen.dart';
 import 'ads_config_screen.dart';
 import 'announcement_screen.dart';
 import 'app_config_screen.dart';
@@ -17,6 +18,7 @@ import 'economy_screen.dart';
 import 'home_layout_preview_screen.dart';
 import 'notifications_screen.dart';
 import 'promoted_apps_screen.dart';
+import 'social_links_screen.dart';
 import 'vip_subscription_screen.dart';
 
 class _NavSection {
@@ -51,6 +53,7 @@ class _ShellScreenState extends State<ShellScreen> {
         (index: 1, icon: Icons.photo_library_rounded, label: 'Artworks', badge: ''),
         (index: 2, icon: Icons.auto_awesome_rounded, label: 'Creator Studio', badge: ''),
         (index: 11, icon: Icons.category_rounded, label: 'Categories', badge: ''),
+        (index: 14, icon: Icons.military_tech_rounded, label: 'Achievements', badge: 'NEW'),
         (index: 3, icon: Icons.today_rounded, label: 'Daily Schedule', badge: ''),
       ],
     ),
@@ -68,6 +71,7 @@ class _ShellScreenState extends State<ShellScreen> {
         (index: 7, icon: Icons.campaign_rounded, label: 'Announcements', badge: ''),
         (index: 8, icon: Icons.notifications_active_rounded, label: 'Push Alerts', badge: ''),
         (index: 9, icon: Icons.grid_view_rounded, label: 'More Apps Promo', badge: ''),
+        (index: 13, icon: Icons.share_rounded, label: 'Social & Web Links', badge: 'NEW'),
       ],
     ),
     _NavSection(
@@ -111,6 +115,8 @@ class _ShellScreenState extends State<ShellScreen> {
         9 => const PromotedAppsScreen(),
         11 => const CategoryManagerScreen(),
         12 => const HomeLayoutPreviewScreen(),
+        13 => const SocialLinksScreen(),
+        14 => const AchievementsConfigScreen(),
         _ => const AppConfigScreen(),
       },
     );

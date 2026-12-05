@@ -34,6 +34,14 @@ FLAVOR_ASSET_DIRS = {
     "diamond": "assets/pixel_art_diamond",
     "bible": "assets/pixel_art_bible",
     "stitch": "assets/pixel_art_stitch",
+    "bead": "assets/pixel_art_bead",
+    "brick": "assets/pixel_art_brick",
+    "knit": "assets/pixel_art_knit",
+    "mosaic": "assets/pixel_art_mosaic",
+    "glow": "assets/pixel_art_glow",
+    "sticker": "assets/pixel_art_sticker",
+    "quilt": "assets/pixel_art_quilt",
+    "voxel": "assets/pixel_art_voxel",
 }
 
 ROOT_COLLECTION = "pixel_art"

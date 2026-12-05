@@ -41,6 +41,19 @@ can cheaply detect changes.
 flutter run -d chrome
 ```
 
+## Linux Desktop App
+
+To install and run the admin panel as a standalone desktop app on Linux:
+
+```bash
+./install_linux.sh
+```
+
+Once installed, you can launch it via:
+- **Application Menu**: Search for `Pixel Art Admin`
+- **Desktop Shortcut**: Double-click the shortcut on your desktop
+- **Terminal**: Run `pixel-art-admin` (or `pixel-art-admin --rebuild` after modifying code)
+
 ## App integration (future work — requires an app release)
 
 The mobile apps currently read ads/app config from Firebase Remote Config and

@@ -25,7 +25,16 @@ class _PromotedAppsScreenState extends State<PromotedAppsScreen> {
     int order = 0;
     for (final flavor in kFlavors) {
       String? badge;
-      if (flavor.id == 'bead') badge = 'NEW';
+      if (flavor.id == 'bead' ||
+          flavor.id == 'brick' ||
+          flavor.id == 'knit' ||
+          flavor.id == 'mosaic' ||
+          flavor.id == 'glow' ||
+          flavor.id == 'sticker' ||
+          flavor.id == 'quilt' ||
+          flavor.id == 'voxel') {
+        badge = 'NEW';
+      }
       if (flavor.id == 'stitch') badge = 'NEW';
       if (flavor.id == 'anime' || flavor.id == 'diamond') badge = 'HOT';
       if (flavor.id == 'devotional') badge = 'POPULAR';
@@ -38,6 +47,13 @@ class _PromotedAppsScreenState extends State<PromotedAppsScreen> {
         'bible' => 'Inspirational Bible verse color by number',
         'stitch' => 'Relaxing cross stitch embroidery patterns',
         'bead' => 'Fun fuse beads & pegboard color by number',
+        'brick' => 'Snap 3D building bricks by number',
+        'knit' => 'Cozy woolen yarn stitches by number',
+        'mosaic' => 'Glazed ceramic & glass tiles by number',
+        'glow' => 'Luminous neon lite-brite pegs by number',
+        'sticker' => 'Glossy vinyl die-cut stickers by number',
+        'quilt' => 'Patchwork fabric swatches & quilts by number',
+        'voxel' => '3D isometric voxel blocks by number',
         _ => 'Classic pixel art color by number',
       };
 
@@ -284,7 +300,8 @@ class _PromotedAppsScreenState extends State<PromotedAppsScreen> {
                       controller: orderCtrl,
                       keyboardType: TextInputType.number,
                       decoration: const InputDecoration(
-                        labelText: 'Sort Order (0, 1, 2...)',
+                        labelText: 'Sort Order (0, 1, 2 = Top 3 Hero Cards)',
+                        helperText: 'Apps with order 0, 1, 2 display as Full Bigger Cards in the mobile app',
                         border: OutlineInputBorder(),
                       ),
                     ),
@@ -317,7 +334,8 @@ class _PromotedAppsScreenState extends State<PromotedAppsScreen> {
                             controller: orderCtrl,
                             keyboardType: TextInputType.number,
                             decoration: const InputDecoration(
-                              labelText: 'Order',
+                              labelText: 'Order (0,1,2 = Hero)',
+                              helperText: 'Top 3 = Bigger Cards',
                               border: OutlineInputBorder(),
                             ),
                           ),
@@ -729,6 +747,39 @@ class _PromotedAppsScreenState extends State<PromotedAppsScreen> {
                               ),
                             ),
                           ),
+                          if (app.sortOrder <= 2 && app.enabled)
+                            Container(
+                              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                              decoration: BoxDecoration(
+                                gradient: const LinearGradient(
+                                  colors: [Color(0xFFFFB300), Color(0xFFFF6D00)],
+                                ),
+                                borderRadius: BorderRadius.circular(6),
+                                boxShadow: [
+                                  BoxShadow(
+                                    color: Colors.amber.withValues(alpha: 0.3),
+                                    blurRadius: 4,
+                                    offset: const Offset(0, 1),
+                                  ),
+                                ],
+                              ),
+                              child: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  const Icon(Icons.workspace_premium_rounded, size: 12, color: Colors.white),
+                                  const SizedBox(width: 3),
+                                  Text(
+                                    'HERO CARD #${app.sortOrder + 1}',
+                                    style: const TextStyle(
+                                      fontSize: 9.5,
+                                      fontWeight: FontWeight.w900,
+                                      color: Colors.white,
+                                      letterSpacing: 0.3,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
                         ],
                       ),
                       const SizedBox(height: 3),
@@ -831,7 +882,7 @@ class _PromotedAppsScreenState extends State<PromotedAppsScreen> {
   }
 
   Widget _buildIcon(String pathOrUrl) {
-    final trimmed = pathOrUrl.trim();
+    var trimmed = pathOrUrl.trim();
     if (trimmed.isEmpty) {
       return const Icon(Icons.apps_rounded);
     }
@@ -842,10 +893,27 @@ class _PromotedAppsScreenState extends State<PromotedAppsScreen> {
         errorBuilder: (context, error, stackTrace) => const Icon(Icons.apps_rounded),
       );
     }
+    if (!trimmed.startsWith('assets/')) {
+      trimmed = 'assets/icons/$trimmed';
+    }
     return Image.asset(
       trimmed,
       fit: BoxFit.cover,
-      errorBuilder: (context, error, stackTrace) => const Icon(Icons.apps_rounded),
+      errorBuilder: (context, error, stackTrace) {
+        // Fallback: swap between flavors/ and assets/icons/ or try app_icon.png
+        final fallback = trimmed.contains('flavors/')
+            ? trimmed.replaceAll('flavors/', '')
+            : trimmed.replaceAll('assets/icons/', 'assets/icons/flavors/');
+        return Image.asset(
+          fallback,
+          fit: BoxFit.cover,
+          errorBuilder: (_, _, _) => Image.asset(
+            'assets/icons/app_icon.png',
+            fit: BoxFit.cover,
+            errorBuilder: (_, _, _) => const Icon(Icons.apps_rounded),
+          ),
+        );
+      },
     );
   }
 }

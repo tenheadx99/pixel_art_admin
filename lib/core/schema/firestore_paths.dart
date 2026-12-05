@@ -22,6 +22,10 @@ class FirestorePaths {
   static String appConfigDoc(String flavorId) => '$root/$flavorId/config/app';
   static String economyConfigDoc(String flavorId) =>
       '$root/$flavorId/config/economy';
+  static String socialLinksDoc(String flavorId) =>
+      '$root/$flavorId/config/social_links';
+  static String achievementsConfigDoc(String flavorId) =>
+      '$root/$flavorId/config/achievements';
 
   /// Remote (admin-published) artworks. Doc ids carry [remoteArtIdPrefix].
   static String artworksCol(String flavorId) => '$root/$flavorId/artworks';
@@ -40,6 +44,14 @@ class FirestorePaths {
 
   /// Registered artwork categories (doc id = category id slug).
   static String categoriesCol(String flavorId) => '$root/$flavorId/categories';
+
+  /// Daily schedule (doc id = yyyy-MM-dd).
+  static String dailyScheduleCol(String flavorId) =>
+      '$root/$flavorId/daily_schedule';
+
+  /// Daily completions and activity telemetry (doc id = yyyy-MM-dd).
+  static String dailyStatsCol(String flavorId) =>
+      '$root/$flavorId/daily_stats';
 
   /// Remote artwork ids are prefixed so they can never collide with bundled
   /// ids (which also keeps the app's per-art SharedPreferences keys stable).

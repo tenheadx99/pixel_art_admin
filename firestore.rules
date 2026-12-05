@@ -25,6 +25,13 @@ service cloud.firestore {
                   > (resource == null ? 0 : resource.data.completions));
       }
 
+      // Anonymous daily completion telemetry reported by the apps or managed by admin.
+      match /daily_stats/{dateKey} {
+        allow read: if true;
+        allow write: if isAdmin()
+          || (request.resource.data.completions is int);
+      }
+
       match /{sub}/{doc} {
         allow read: if true;
         allow write: if isAdmin();

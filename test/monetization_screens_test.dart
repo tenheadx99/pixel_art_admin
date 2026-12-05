@@ -3,6 +3,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'package:pixel_art_admin/core/models/daily_activity_stat.dart';
 import 'package:pixel_art_admin/core/models/pixel_art.dart';
 import 'package:pixel_art_admin/core/schema/ads_config.dart';
 import 'package:pixel_art_admin/core/schema/economy_config.dart';
@@ -24,6 +25,18 @@ class _FakeCatalogService implements CatalogService {
       {bool forceRefresh = false}) async {
     return entries;
   }
+
+  @override
+  Future<Map<String, int>> loadStats(String flavorId) async => {};
+
+  @override
+  Future<List<DailyActivityStat>> loadDailyStats(String flavorId,
+      {int days = 14}) async =>
+      [];
+
+  @override
+  Future<void> saveDailyStats(
+      String flavorId, List<DailyActivityStat> stats) async {}
 
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
@@ -192,6 +205,14 @@ void main() {
 
       expect(tester.takeException(), isNull);
       expect(find.textContaining('Overview'), findsOneWidget);
+
+      await tester.scrollUntilVisible(
+        find.text('Difficulty & Engagement Curve'),
+        500,
+        scrollable: find.byType(Scrollable).first,
+      );
+      expect(tester.takeException(), isNull);
+      expect(find.text('Difficulty & Engagement Curve'), findsOneWidget);
     });
   });
 

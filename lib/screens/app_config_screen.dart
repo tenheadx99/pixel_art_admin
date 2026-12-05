@@ -383,6 +383,30 @@ class _AppConfigScreenState extends State<AppConfigScreen> {
             ),
           ),
           const SizedBox(height: 24),
+          Card(
+            elevation: 0,
+            color: Colors.blue.withAlpha(20),
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(12),
+              side: BorderSide(color: Colors.blue.withAlpha(50)),
+            ),
+            child: ListTile(
+              leading: const Icon(Icons.share_rounded, color: Colors.blueAccent),
+              title: const Text('Community & Social Links', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14)),
+              subtitle: const Text('Manage Instagram, Facebook, and custom web links for the Settings page', style: TextStyle(fontSize: 12)),
+              trailing: const Icon(Icons.chevron_right_rounded),
+              onTap: () {
+                // Inform user to select Social Links in the sidebar
+                ScaffoldMessenger.of(context).showSnackBar(
+                  const SnackBar(
+                    content: Text('Open "Social & Web Links" from the COMMUNICATION menu in the sidebar'),
+                    duration: Duration(seconds: 3),
+                  ),
+                );
+              },
+            ),
+          ),
+          const SizedBox(height: 24),
           Align(
             alignment: Alignment.centerLeft,
             child: FilledButton.icon(

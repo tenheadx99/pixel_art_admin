@@ -1,10 +1,13 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 
+import '../core/flavors.dart';
+import '../core/schema/achievements_config.dart';
 import '../core/schema/ads_config.dart';
 import '../core/schema/announcement_config.dart';
 import '../core/schema/app_version_config.dart';
 import '../core/schema/economy_config.dart';
 import '../core/schema/firestore_paths.dart';
+import '../core/schema/social_links_config.dart';
 
 /// Typed CRUD for the per-flavor config docs. All writes stamp `updatedAt`.
 class ConfigService {
@@ -85,6 +88,68 @@ class ConfigService {
       'stamp': DateTime.now().millisecondsSinceEpoch,
       'updatedAt': FieldValue.serverTimestamp(),
     });
+  }
+
+  Future<SocialLinksConfig> loadSocialLinks(String flavorId) async {
+    final snap =
+        await _db.doc(FirestorePaths.socialLinksDoc(flavorId)).get();
+    return SocialLinksConfig.fromMap(snap.data() ?? const {});
+  }
+
+  Future<void> saveSocialLinks(String flavorId, SocialLinksConfig config) {
+    return _db.doc(FirestorePaths.socialLinksDoc(flavorId)).set({
+      ...config.toMap(),
+      'updatedAt': FieldValue.serverTimestamp(),
+    });
+  }
+
+  Future<int> copySocialLinksToAllFlavors(
+    String sourceFlavorId,
+    SocialLinksConfig config,
+  ) async {
+    final batch = _db.batch();
+    int count = 0;
+    for (final f in kFlavors) {
+      final ref = _db.doc(FirestorePaths.socialLinksDoc(f.id));
+      batch.set(ref, {
+        ...config.toMap(),
+        'updatedAt': FieldValue.serverTimestamp(),
+      });
+      count++;
+    }
+    await batch.commit();
+    return count;
+  }
+
+  Future<AchievementsConfig> loadAchievements(String flavorId) async {
+    final snap =
+        await _db.doc(FirestorePaths.achievementsConfigDoc(flavorId)).get();
+    return AchievementsConfig.fromMap(snap.data() ?? const {});
+  }
+
+  Future<void> saveAchievements(String flavorId, AchievementsConfig config) {
+    return _db.doc(FirestorePaths.achievementsConfigDoc(flavorId)).set({
+      ...config.toMap(),
+      'updatedAt': FieldValue.serverTimestamp(),
+    });
+  }
+
+  Future<int> copyAchievementsToAllFlavors(
+    String sourceFlavorId,
+    AchievementsConfig config,
+  ) async {
+    final batch = _db.batch();
+    int count = 0;
+    for (final f in kFlavors) {
+      final ref = _db.doc(FirestorePaths.achievementsConfigDoc(f.id));
+      batch.set(ref, {
+        ...config.toMap(),
+        'updatedAt': FieldValue.serverTimestamp(),
+      });
+      count++;
+    }
+    await batch.commit();
+    return count;
   }
 
   /// Raw updatedAt timestamps for the dashboard summary.

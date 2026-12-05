@@ -2230,6 +2230,112 @@ class _HomeLayoutPreviewScreenState extends State<HomeLayoutPreviewScreen>
                         });
                       },
                     ),
+                    const SizedBox(height: 12),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: DropdownButtonFormField<String>(
+                            initialValue: _engagement.heroBannerGradient,
+                            decoration: const InputDecoration(labelText: 'Theme Gradient'),
+                            items: const [
+                              DropdownMenuItem(value: 'sunset', child: Text('Sunset (Red/Orange)')),
+                              DropdownMenuItem(value: 'ocean', child: Text('Ocean (Blue/Cyan)')),
+                              DropdownMenuItem(value: 'cyber', child: Text('Cyber (Purple/Neon)')),
+                              DropdownMenuItem(value: 'aurora', child: Text('Aurora (Green/Teal)')),
+                            ],
+                            onChanged: (val) {
+                              if (val != null) {
+                                setState(() {
+                                  _engagement = _engagement.copyWith(heroBannerGradient: val);
+                                  _markChanged();
+                                });
+                              }
+                            },
+                          ),
+                        ),
+                        const SizedBox(width: 12),
+                        Expanded(
+                          child: DropdownButtonFormField<String>(
+                            initialValue: _engagement.heroBannerTargetType,
+                            decoration: const InputDecoration(labelText: 'Tap Action Target'),
+                            items: const [
+                              DropdownMenuItem(value: 'category', child: Text('Open Category')),
+                              DropdownMenuItem(value: 'artwork', child: Text('Open Artwork')),
+                              DropdownMenuItem(value: 'shelf', child: Text('Open Shelf')),
+                              DropdownMenuItem(value: 'shop', child: Text('Open Diamond Shop')),
+                              DropdownMenuItem(value: 'all', child: Text('Browse All Artworks')),
+                            ],
+                            onChanged: (val) {
+                              if (val != null) {
+                                setState(() {
+                                  _engagement = _engagement.copyWith(
+                                    heroBannerTargetType: val,
+                                    heroBannerTargetId: val == 'category'
+                                        ? (_categories.isNotEmpty ? _categories.first : null)
+                                        : val == 'shelf'
+                                            ? (_shelves.isNotEmpty ? _shelves.first.id : null)
+                                            : null,
+                                  );
+                                  _markChanged();
+                                });
+                              }
+                            },
+                          ),
+                        ),
+                      ],
+                    ),
+                    if (_engagement.heroBannerTargetType == 'category') ...[
+                      const SizedBox(height: 12),
+                      DropdownButtonFormField<String>(
+                        initialValue: _categories.contains(_engagement.heroBannerTargetId)
+                            ? _engagement.heroBannerTargetId
+                            : (_categories.isNotEmpty ? _categories.first : null),
+                        decoration: const InputDecoration(labelText: 'Target Category'),
+                        items: [
+                          for (final cat in _categories)
+                            DropdownMenuItem(value: cat, child: Text(cat)),
+                        ],
+                        onChanged: (val) {
+                          setState(() {
+                            _engagement = _engagement.copyWith(heroBannerTargetId: val);
+                            _markChanged();
+                          });
+                        },
+                      ),
+                    ] else if (_engagement.heroBannerTargetType == 'shelf') ...[
+                      const SizedBox(height: 12),
+                      DropdownButtonFormField<String>(
+                        initialValue: _shelves.any((s) => s.id == _engagement.heroBannerTargetId)
+                            ? _engagement.heroBannerTargetId
+                            : (_shelves.isNotEmpty ? _shelves.first.id : null),
+                        decoration: const InputDecoration(labelText: 'Target Shelf'),
+                        items: [
+                          for (final shelf in _shelves)
+                            DropdownMenuItem(value: shelf.id, child: Text('${shelf.emoji} ${shelf.title}')),
+                        ],
+                        onChanged: (val) {
+                          setState(() {
+                            _engagement = _engagement.copyWith(heroBannerTargetId: val);
+                            _markChanged();
+                          });
+                        },
+                      ),
+                    ] else if (_engagement.heroBannerTargetType == 'artwork') ...[
+                      const SizedBox(height: 12),
+                      TextFormField(
+                        initialValue: _engagement.heroBannerTargetId ?? '',
+                        decoration: const InputDecoration(
+                          labelText: 'Target Artwork ID',
+                          hintText: 'e.g. art_001 or cat_mandala_05',
+                        ),
+                        onChanged: (val) {
+                          setState(() {
+                            _engagement = _engagement.copyWith(heroBannerTargetId: val.trim());
+                            _markChanged();
+                          });
+                        },
+                      ),
+                    ],
                   ],
                 ],
               ),

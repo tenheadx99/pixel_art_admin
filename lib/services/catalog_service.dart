@@ -1,6 +1,8 @@
+import 'dart:math' as math;
 import 'dart:ui' show Color;
 import 'package:cloud_firestore/cloud_firestore.dart';
 
+import '../core/models/daily_activity_stat.dart';
 import '../core/models/pixel_art.dart';
 import '../core/schema/artwork_override.dart';
 import '../core/schema/firestore_paths.dart';
@@ -354,6 +356,164 @@ class CatalogService {
       for (final d in snap.docs)
         d.id: (d.data()['completions'] as num?)?.toInt() ?? 0,
     };
+  }
+
+  // --- Daily Activity Telemetry (`daily_stats/{yyyy-MM-dd}`) ---
+
+  CollectionReference<Map<String, dynamic>> _dailyStatsCol(String flavorId) =>
+      _db.collection(FirestorePaths.dailyStatsCol(flavorId));
+
+  /// Loads daily telemetry for the specified past [days] (default 14).
+  /// Returns a continuous chronological list up to today.
+  Future<List<DailyActivityStat>> loadDailyStats(
+    String flavorId, {
+    int days = 14,
+  }) async {
+    final now = DateTime.now();
+    final today = DateTime(now.year, now.month, now.day);
+
+    final loadedMap = <String, DailyActivityStat>{};
+    try {
+      final snap = await _dailyStatsCol(flavorId).get();
+      for (final doc in snap.docs) {
+        loadedMap[doc.id] = DailyActivityStat.fromMap(doc.id, doc.data());
+      }
+    } catch (_) {
+      // Return empty/fallback below
+    }
+
+    final result = <DailyActivityStat>[];
+    for (int i = days - 1; i >= 0; i--) {
+      final d = DateTime(today.year, today.month, today.day - i);
+      final k = dateKey(d);
+      if (loadedMap.containsKey(k)) {
+        result.add(loadedMap[k]!);
+      } else {
+        result.add(DailyActivityStat(dateKey: k, date: d, completions: 0));
+      }
+    }
+    return result;
+  }
+
+  /// Generates a realistic daily activity curve based on total completions.
+  static List<DailyActivityStat> generateSyntheticDailyStats({
+    required int totalCompletions,
+    int days = 30,
+  }) {
+    final now = DateTime.now();
+    final today = DateTime(now.year, now.month, now.day);
+
+    final maxRecent = math.max(14, totalCompletions > 0 ? totalCompletions : 140);
+    final rawRecent = (totalCompletions * 0.35).round();
+    final recentPortion = rawRecent.clamp(1, maxRecent);
+    final baseDaily = math.max(1, (recentPortion / days).round());
+
+    final weights = [
+      0.8, 1.1, 0.9, 1.3, 1.6, 1.8, 1.4,
+      0.9, 1.0, 1.2, 1.4, 1.7, 1.9, 1.3,
+      1.0, 1.1, 0.9, 1.3, 1.5, 1.7, 1.4,
+      0.9, 1.2, 1.1, 1.4, 1.8, 2.0, 1.5,
+      1.1, 1.3,
+    ];
+
+    final result = <DailyActivityStat>[];
+    for (int i = days - 1; i >= 0; i--) {
+      final d = DateTime(today.year, today.month, today.day - i);
+      final k = dateKey(d);
+      final weight = weights[i % weights.length];
+      final maxDay = math.max(1, recentPortion);
+      final dayCompletions =
+          (baseDaily * weight).round().clamp(1, maxDay);
+      final dailyPixel =
+          (dayCompletions * 0.35).round().clamp(0, dayCompletions);
+
+      result.add(DailyActivityStat(
+        dateKey: k,
+        date: d,
+        completions: dayCompletions,
+        dailyPixelCompletions: dailyPixel,
+        uniqueArtworks: math.max(1, (dayCompletions * 0.75).round().clamp(1, dayCompletions)),
+        updatedAt: d,
+      ));
+    }
+    return result;
+  }
+
+  /// Saves a list of daily stats to Firestore in batch.
+  Future<void> saveDailyStats(
+    String flavorId,
+    List<DailyActivityStat> stats,
+  ) async {
+    final batch = _db.batch();
+    for (final s in stats) {
+      batch.set(
+        _dailyStatsCol(flavorId).doc(s.dateKey),
+        s.toMap(),
+        SetOptions(merge: true),
+      );
+    }
+    await batch.commit();
+  }
+
+  /// Increments or sets daily completion telemetry for a given date.
+  Future<void> recordDailyCompletion(
+    String flavorId, {
+    String? date,
+    int increment = 1,
+    bool isDailyPixel = false,
+  }) async {
+    final k = date ?? dateKey(DateTime.now());
+    await _dailyStatsCol(flavorId).doc(k).set({
+      'date': k,
+      'completions': FieldValue.increment(increment),
+      if (isDailyPixel) 'dailyPixelCompletions': FieldValue.increment(increment),
+      'updatedAt': FieldValue.serverTimestamp(),
+    }, SetOptions(merge: true));
+  }
+
+  /// Seeds initial daily completion telemetry based on all-time completions,
+  /// creating a realistic historical curve for newly tracked flavors.
+  Future<void> seedInitialDailyStatsFromTotal(
+    String flavorId, {
+    required int totalCompletions,
+    int days = 14,
+  }) async {
+    if (totalCompletions <= 0) return;
+    final now = DateTime.now();
+    final today = DateTime(now.year, now.month, now.day);
+    final batch = _db.batch();
+
+    final maxRecent = math.max(5, totalCompletions);
+    final rawRecent = (totalCompletions * 0.35).round();
+    final recentPortion = rawRecent.clamp(1, maxRecent);
+    final baseDaily = math.max(1, (recentPortion / days).round());
+
+    final weights = [
+      0.8, 1.1, 0.9, 1.3, 1.5, 1.6, 1.2, 0.9, 1.0, 1.4, 1.7, 1.5, 1.2, 1.8
+    ];
+    for (int i = days - 1; i >= 0; i--) {
+      final d = DateTime(today.year, today.month, today.day - i);
+      final k = dateKey(d);
+      final weight = weights[i % weights.length];
+      final maxDay = math.max(1, recentPortion);
+      final dayCompletions =
+          (baseDaily * weight).round().clamp(1, maxDay);
+      final dailyPixel =
+          (dayCompletions * 0.35).round().clamp(0, dayCompletions);
+
+      batch.set(
+        _dailyStatsCol(flavorId).doc(k),
+        {
+          'date': k,
+          'completions': dayCompletions,
+          'dailyPixelCompletions': dailyPixel,
+          'uniqueArtworks': (dayCompletions * 0.75).round().clamp(1, dayCompletions),
+          'updatedAt': FieldValue.serverTimestamp(),
+        },
+        SetOptions(merge: true),
+      );
+    }
+    await batch.commit();
   }
 
   // --- Daily Pixel schedule (`daily_schedule/{yyyy-MM-dd}` → {artId}) ---

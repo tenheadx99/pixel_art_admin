@@ -82,6 +82,55 @@ const List<Flavor> kFlavors = [
     admobAppId: 'ca-app-pub-7469053965996793~6638258557',
     brandColor: Color(0xFF00B4D8),
   ),
+  Flavor(
+    id: 'brick',
+    displayName: 'Brick Art',
+    androidAppId: 'com.tenhead.brickart',
+    admobAppId: 'ca-app-pub-7469053965996793~6638258557',
+    brandColor: Color(0xFFE53935),
+  ),
+  Flavor(
+    id: 'knit',
+    displayName: 'Knit Art',
+    androidAppId: 'com.tenhead.knitart',
+    admobAppId: 'ca-app-pub-7469053965996793~6638258557',
+    brandColor: Color(0xFF00897B),
+  ),
+  Flavor(
+    id: 'mosaic',
+    displayName: 'Mosaic Art',
+    androidAppId: 'com.tenhead.mosaicart',
+    admobAppId: 'ca-app-pub-7469053965996793~6638258557',
+    brandColor: Color(0xFF1E88E5),
+  ),
+  Flavor(
+    id: 'glow',
+    displayName: 'Glow Art',
+    androidAppId: 'com.tenhead.glowart',
+    admobAppId: 'ca-app-pub-7469053965996793~6638258557',
+    brandColor: Color(0xFF8E24AA),
+  ),
+  Flavor(
+    id: 'sticker',
+    displayName: 'Sticker Art',
+    androidAppId: 'com.tenhead.stickerart',
+    admobAppId: 'ca-app-pub-7469053965996793~6638258557',
+    brandColor: Color(0xFFFF5722),
+  ),
+  Flavor(
+    id: 'quilt',
+    displayName: 'Quilt Art',
+    androidAppId: 'com.tenhead.quiltart',
+    admobAppId: 'ca-app-pub-7469053965996793~6638258557',
+    brandColor: Color(0xFF8D6E63),
+  ),
+  Flavor(
+    id: 'voxel',
+    displayName: 'Voxel Art',
+    androidAppId: 'com.tenhead.voxelart',
+    admobAppId: 'ca-app-pub-7469053965996793~6638258557',
+    brandColor: Color(0xFF0288D1),
+  ),
 ];
 
 Flavor flavorById(String id) => kFlavors.firstWhere(
