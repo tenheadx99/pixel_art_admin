@@ -2,27 +2,42 @@ rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
 
+    // Helper: Checks if the user is a verified admin in pixel_art_admins
     function isAdmin() {
       return request.auth != null
         && exists(/databases/$(database)/documents/pixel_art_admins/$(request.auth.uid));
     }
 
-    // Pixel art content + config: public read (the mobile apps read this
-    // unauthenticated), admin-only write.
+    // Helper: Checks if the authenticated user is the document owner
+    function isOwner(userId) {
+      return request.auth != null && request.auth.uid == userId;
+    }
+
+    // Helper: Checks legacy user document ID (either uid or {flavor}_{uid})
+    function isLegacyOwner(docId) {
+      return request.auth != null && (
+        docId == request.auth.uid ||
+        docId.matches('.*_' + request.auth.uid)
+      );
+    }
+
+    // =========================================================================
+    // 1. Pixel Art Content, Catalog, Remote Config & Telemetry
+    // =========================================================================
     match /pixel_art/{flavor} {
+      // Content & app configuration: readable by anyone (including unauthenticated app clients).
+      // Writes are strictly restricted to verified admins.
       allow read: if true;
       allow write: if isAdmin();
 
-      // Anonymous per-art completion counters reported by the apps. The only
-      // shape allowed is a single integer `completions` field, so the public
-      // write surface stays as narrow as possible.
+      // Completion counters: apps report artwork completions.
+      // Narrow public write surface: only single integer 'completions' field, only incrementing.
       match /stats/{artId} {
         allow read: if true;
         allow write: if isAdmin()
           || (request.resource.data.keys().hasOnly(['completions'])
               && request.resource.data.completions is int
-              && request.resource.data.completions
-                  > (resource == null ? 0 : resource.data.completions));
+              && request.resource.data.completions > (resource == null ? 0 : resource.data.completions));
 
         // Sharded completion counters to avoid single-document write contention.
         match /shards/{shardId} {
@@ -30,12 +45,11 @@ service cloud.firestore {
           allow write: if isAdmin()
             || (request.resource.data.keys().hasOnly(['completions'])
                 && request.resource.data.completions is int
-                && request.resource.data.completions
-                    > (resource == null ? 0 : resource.data.completions));
+                && request.resource.data.completions > (resource == null ? 0 : resource.data.completions));
         }
       }
 
-      // Anonymous daily completion telemetry reported by the apps or managed by admin.
+      // Daily completion telemetry: apps report daily completion count.
       match /daily_stats/{dateKey} {
         allow read: if true;
         allow write: if isAdmin()
@@ -49,7 +63,8 @@ service cloud.firestore {
         }
       }
 
-      match /{sub}/{doc} {
+      // All nested collections (artworks, config, daily_schedule, promoted_apps, etc.)
+      match /{allChildren=**} {
         allow read: if true;
         allow write: if isAdmin();
       }
@@ -61,23 +76,55 @@ service cloud.firestore {
       allow read: if isAdmin();
     }
 
-    // Admin allowlist: a signed-in user may check their own entry; writes
-    // only via the Firebase console.
+    // =========================================================================
+    // 2. Admin Allowlist
+    // =========================================================================
     match /pixel_art_admins/{uid} {
+      // Signed-in user may only read their own entry to verify admin permissions.
+      // Writes are strictly forbidden from clients (Firebase Console only).
       allow read: if request.auth != null && request.auth.uid == uid;
       allow write: if false;
     }
 
-    // Legacy behavior for the OTHER apps in this shared project: before this
-    // file was deployed, the project-wide rule was
-    //   allow read, write: if request.auth != null;
-    // Keep that for every collection EXCEPT the pixel_art namespaces above,
-    // so nothing else in om108-5c015 changes behavior. (Any-allow-wins:
-    // without the exclusion this rule would defeat the admin allowlist.)
+    // =========================================================================
+    // 3. User Cloud Sync Collections (*_users)
+    // =========================================================================
+    // Each user can ONLY read, write, and delete THEIR OWN data (request.auth.uid == userId).
+    // No user can access or tamper with any other user's progress, diamonds, or purchases.
+    match /{userCollection}/{userId} {
+      allow read, write, delete: if userCollection.matches('.*_users')
+        && (isOwner(userId) || isAdmin());
+
+      // Purchases & other subcollections for this user
+      match /{subCollection}/{docId} {
+        allow read, write, delete: if userCollection.matches('.*_users')
+          && (isOwner(userId) || isAdmin());
+      }
+    }
+
+    // =========================================================================
+    // 4. Legacy 'users' Collection
+    // =========================================================================
+    match /users/{docId} {
+      allow read, write, delete: if isLegacyOwner(docId) || isAdmin();
+
+      match /{subCollection}/{docId} {
+        allow read, write, delete: if isLegacyOwner(docId) || isAdmin();
+      }
+    }
+
+    // =========================================================================
+    // 5. Other Apps in Shared Project (om108-5c015)
+    // =========================================================================
+    // Preserves legacy authenticated read/write for non-pixel_art collections.
+    // Excludes pixel_art, pixel_art_admins, users, and *_users so this rule
+    // cannot defeat the stricter rules above (any matching allow wins).
     match /{collection}/{document=**} {
       allow read, write: if request.auth != null
         && collection != 'pixel_art'
-        && collection != 'pixel_art_admins';
+        && collection != 'pixel_art_admins'
+        && collection != 'users'
+        && !collection.matches('.*_users');
     }
   }
 }
