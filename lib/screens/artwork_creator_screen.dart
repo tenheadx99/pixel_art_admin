@@ -56,6 +56,14 @@ class _ArtworkCreatorScreenState extends State<ArtworkCreatorScreen> {
   final _converter = ConverterService();
   final _category = TextEditingController(text: 'General');
   String _selectedTag = 'NEW';
+  int? _tagDurationDays = 7;
+
+  int? _computeTagExpiresAt() {
+    if (_selectedTag == 'None' || _tagDurationDays == null) return null;
+    return DateTime.now()
+        .add(Duration(days: _tagDurationDays!))
+        .millisecondsSinceEpoch;
+  }
   final _nameEditor = TextEditingController();
 
   final List<_QueuedImage> _queue = [];
@@ -398,7 +406,12 @@ class _ArtworkCreatorScreenState extends State<ArtworkCreatorScreen> {
       deduplicateColors: _deduplicateColors,
       deduplicateThreshold: _deduplicateThreshold,
     );
-    return convertedArt.copyWith(tag: _selectedTag == 'None' ? null : _selectedTag);
+    return convertedArt.copyWith(
+      tag: _selectedTag == 'None' ? null : _selectedTag,
+      tagExpiresAt: _computeTagExpiresAt(),
+      clearTag: _selectedTag == 'None',
+      clearTagExpiresAt: _tagDurationDays == null,
+    );
   }
 
   void _exportJsonDialog() {
@@ -1036,6 +1049,7 @@ class _ArtworkCreatorScreenState extends State<ArtworkCreatorScreen> {
             difficulty: _difficulty,
             isPremium: _isPremium,
             tag: _selectedTag == 'None' ? null : _selectedTag,
+            tagExpiresAt: _computeTagExpiresAt(),
             diamondCost: cost,
             availableFrom: _isSeasonal ? _availableFrom : null,
             availableUntil: _isSeasonal ? _availableUntil : null,
@@ -1075,6 +1089,7 @@ class _ArtworkCreatorScreenState extends State<ArtworkCreatorScreen> {
               difficulty: orig.art.difficulty,
               isPremium: orig.art.isPremium,
               tag: orig.art.tag,
+              tagExpiresAt: orig.art.tagExpiresAt,
               diamondCost: orig.art.diamondCost,
               availableFrom: orig.art.availableFrom,
               availableUntil: orig.art.availableUntil,
@@ -1727,16 +1742,19 @@ class _ArtworkCreatorScreenState extends State<ArtworkCreatorScreen> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                SwitchListTile(
-                  contentPadding: EdgeInsets.zero,
-                  title: const Text('Edge-inward only (flood fill)'),
-                  subtitle: const Text(
-                      'Strips from outer borders inward; preserves interior regions of similar color'),
-                  value: _floodFillBg,
-                  onChanged: (v) {
-                    setState(() => _floodFillBg = v);
-                    _scheduleConvert();
-                  },
+                Material(
+                  color: Colors.transparent,
+                  child: SwitchListTile(
+                    contentPadding: EdgeInsets.zero,
+                    title: const Text('Edge-inward only (flood fill)'),
+                    subtitle: const Text(
+                        'Strips from outer borders inward; preserves interior regions of similar color'),
+                    value: _floodFillBg,
+                    onChanged: (v) {
+                      setState(() => _floodFillBg = v);
+                      _scheduleConvert();
+                    },
+                  ),
                 ),
                 _sliderRow(
                   context,
@@ -1948,12 +1966,49 @@ class _ArtworkCreatorScreenState extends State<ArtworkCreatorScreen> {
           onChanged: (v) {
             setState(() {
               _selectedTag = v ?? 'NEW';
+              _tagDurationDays = _selectedTag == 'NEW' ? 7 : null;
               if (_preview != null) {
-                _preview = _preview!.copyWith(tag: _selectedTag == 'None' ? null : _selectedTag);
+                _preview = _preview!.copyWith(
+                  tag: _selectedTag == 'None' ? null : _selectedTag,
+                  tagExpiresAt: _computeTagExpiresAt(),
+                  clearTag: _selectedTag == 'None',
+                  clearTagExpiresAt: _tagDurationDays == null,
+                );
               }
             });
           },
         ),
+        if (_selectedTag != 'None') ...[
+          const SizedBox(height: 10),
+          DropdownButtonFormField<int?>(
+            key: ValueKey('tag_duration_$_selectedTag'),
+            initialValue: _tagDurationDays,
+            isExpanded: true,
+            decoration: const InputDecoration(
+              labelText: 'Tag Expiration',
+              prefixIcon: Icon(Icons.timer_outlined, color: Colors.blueAccent),
+              border: OutlineInputBorder(),
+              isDense: true,
+            ),
+            items: const [
+              DropdownMenuItem<int?>(value: 7, child: Text('7 days (Recommended for NEW)')),
+              DropdownMenuItem<int?>(value: 14, child: Text('14 days')),
+              DropdownMenuItem<int?>(value: 30, child: Text('30 days')),
+              DropdownMenuItem<int?>(value: null, child: Text('Never expire (Always shown)')),
+            ],
+            onChanged: (days) {
+              setState(() {
+                _tagDurationDays = days;
+                if (_preview != null) {
+                  _preview = _preview!.copyWith(
+                    tagExpiresAt: _computeTagExpiresAt(),
+                    clearTagExpiresAt: days == null,
+                  );
+                }
+              });
+            },
+          ),
+        ],
         const SizedBox(height: 14),
         if (isMobile) ...[
           Text('Difficulty', style: Theme.of(context).textTheme.labelMedium),

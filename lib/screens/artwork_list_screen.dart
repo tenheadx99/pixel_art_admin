@@ -124,8 +124,11 @@ class _ArtworkListScreenState extends State<ArtworkListScreen> {
                 artId: entry.art.id,
                 hidden: hide ? true : null,
                 isPremium: entry.override?.isPremium,
+                diamondCost: entry.override?.diamondCost,
                 category: entry.override?.category,
                 sortOrder: entry.override?.sortOrder,
+                tag: entry.override?.tag,
+                tagExpiresAt: entry.override?.tagExpiresAt,
               ),
           ],
           remoteFields: {
@@ -150,8 +153,11 @@ class _ArtworkListScreenState extends State<ArtworkListScreen> {
                 artId: entry.art.id,
                 hidden: entry.override?.hidden,
                 isPremium: premium == entry.art.isPremium ? null : premium,
+                diamondCost: entry.override?.diamondCost,
                 category: entry.override?.category,
                 sortOrder: entry.override?.sortOrder,
+                tag: entry.override?.tag,
+                tagExpiresAt: entry.override?.tagExpiresAt,
               ),
           ],
           remoteFields: {
@@ -211,6 +217,7 @@ class _ArtworkListScreenState extends State<ArtworkListScreen> {
                     : targetCategory,
                 sortOrder: entry.override?.sortOrder,
                 tag: entry.override?.tag,
+                tagExpiresAt: entry.override?.tagExpiresAt,
               ),
           ],
           remoteFields: {
@@ -352,8 +359,11 @@ class _ArtworkListScreenState extends State<ArtworkListScreen> {
             artId: entry.art.id,
             hidden: entry.hidden ? null : true,
             isPremium: o?.isPremium,
+            diamondCost: o?.diamondCost,
             category: o?.category,
             sortOrder: o?.sortOrder,
+            tag: o?.tag,
+            tagExpiresAt: o?.tagExpiresAt,
           ),
         );
       }
@@ -378,8 +388,11 @@ class _ArtworkListScreenState extends State<ArtworkListScreen> {
             hidden: o?.hidden,
             // Only keep the override when it differs from the bundled value.
             isPremium: newValue == entry.art.isPremium ? null : newValue,
+            diamondCost: o?.diamondCost,
             category: o?.category,
             sortOrder: o?.sortOrder,
+            tag: o?.tag,
+            tagExpiresAt: o?.tagExpiresAt,
           ),
         );
       }
@@ -435,6 +448,8 @@ class _ArtworkListScreenState extends State<ArtworkListScreen> {
             diamondCost: o?.diamondCost,
             category: result == entry.art.category ? null : result,
             sortOrder: o?.sortOrder,
+            tag: o?.tag,
+            tagExpiresAt: o?.tagExpiresAt,
           ),
         );
       }
@@ -448,28 +463,118 @@ class _ArtworkListScreenState extends State<ArtworkListScreen> {
     final catalog = context.read<CatalogService>();
     final currentTag = entry.tag ?? '';
     final options = ['None (Clear)', 'NEW', 'POPULAR', 'HOT', 'TRENDING'];
-    final result = await showDialog<String>(
+    String selectedTag = currentTag.isEmpty ? '' : currentTag.toUpperCase();
+    int? durationDays = selectedTag == 'NEW' ? 7 : null;
+
+    final result = await showDialog<({String? tag, int? tagExpiresAt})>(
       context: context,
-      builder: (context) => SimpleDialog(
-        title: Text('Tag / Badge — ${entry.art.name}'),
-        children: options.map((opt) {
-          final isNone = opt.startsWith('None');
-          final val = isNone ? '' : opt;
-          final isSelected = val.toLowerCase() == currentTag.toLowerCase();
-          return ListTile(
-            leading: Icon(
-              isSelected ? Icons.check_circle_rounded : Icons.radio_button_unchecked_rounded,
-              color: isSelected ? Theme.of(context).colorScheme.primary : null,
+      builder: (context) => StatefulBuilder(
+        builder: (context, setDialogState) => AlertDialog(
+          title: Text('Tag / Badge — ${entry.art.name}'),
+          content: SizedBox(
+            width: 360,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                ...options.map((opt) {
+                  final isNone = opt.startsWith('None');
+                  final val = isNone ? '' : opt;
+                  final isSelected = val == selectedTag;
+                  return ListTile(
+                    dense: true,
+                    contentPadding: EdgeInsets.zero,
+                    leading: Icon(
+                      isSelected
+                          ? Icons.check_circle_rounded
+                          : Icons.radio_button_unchecked_rounded,
+                      color: isSelected
+                          ? Theme.of(context).colorScheme.primary
+                          : null,
+                    ),
+                    title: Text(
+                      opt,
+                      style: TextStyle(
+                        fontWeight:
+                            isSelected ? FontWeight.bold : FontWeight.normal,
+                      ),
+                    ),
+                    onTap: () {
+                      setDialogState(() {
+                        selectedTag = val;
+                        durationDays = val == 'NEW' ? 7 : null;
+                      });
+                    },
+                  );
+                }),
+                if (selectedTag.isNotEmpty) ...[
+                  const SizedBox(height: 12),
+                  DropdownButtonFormField<int?>(
+                    key: ValueKey('dialog_tag_duration_$selectedTag'),
+                    initialValue: durationDays,
+                    isExpanded: true,
+                    decoration: const InputDecoration(
+                      labelText: 'Tag Expiration',
+                      prefixIcon: Icon(Icons.timer_outlined),
+                      border: OutlineInputBorder(),
+                      isDense: true,
+                    ),
+                    items: const [
+                      DropdownMenuItem<int?>(
+                        value: 7,
+                        child: Text('7 days (Recommended for NEW)'),
+                      ),
+                      DropdownMenuItem<int?>(
+                        value: 14,
+                        child: Text('14 days'),
+                      ),
+                      DropdownMenuItem<int?>(
+                        value: 30,
+                        child: Text('30 days'),
+                      ),
+                      DropdownMenuItem<int?>(
+                        value: null,
+                        child: Text('Never expire (Always shown)'),
+                      ),
+                    ],
+                    onChanged: (v) => setDialogState(() => durationDays = v),
+                  ),
+                ],
+                if (entry.tagExpiresAt != null) ...[
+                  const SizedBox(height: 8),
+                  Text(
+                    'Current expiry: ${DateTime.fromMillisecondsSinceEpoch(entry.tagExpiresAt!).toLocal().toString().split('.').first}',
+                    style: Theme.of(context).textTheme.bodySmall,
+                  ),
+                ],
+              ],
             ),
-            title: Text(opt, style: TextStyle(fontWeight: isSelected ? FontWeight.bold : FontWeight.normal)),
-            onTap: () => Navigator.pop(context, val),
-          );
-        }).toList(),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(context),
+              child: const Text('Cancel'),
+            ),
+            FilledButton(
+              onPressed: () {
+                final newTag = selectedTag.isEmpty ? null : selectedTag;
+                final newExpiresAt = (newTag == null || durationDays == null)
+                    ? null
+                    : DateTime.now()
+                        .add(Duration(days: durationDays!))
+                        .millisecondsSinceEpoch;
+                Navigator.pop(
+                  context,
+                  (tag: newTag, tagExpiresAt: newExpiresAt),
+                );
+              },
+              child: const Text('Save'),
+            ),
+          ],
+        ),
       ),
     );
-    if (result == null || (result.isEmpty && currentTag.isEmpty) || (result.isNotEmpty && result.toLowerCase() == currentTag.toLowerCase())) return;
-
-    final newTag = result.isEmpty ? null : result;
+    if (result == null) return;
 
     await _run(() {
       if (entry.isBundled) {
@@ -483,12 +588,14 @@ class _ArtworkListScreenState extends State<ArtworkListScreen> {
             diamondCost: o?.diamondCost,
             category: o?.category,
             sortOrder: o?.sortOrder,
-            tag: newTag,
+            tag: result.tag,
+            tagExpiresAt: result.tagExpiresAt,
           ),
         );
       }
       return catalog.updateRemote(_flavorId, entry.art.id, {
-        'tag': newTag,
+        'tag': result.tag,
+        'tagExpiresAt': result.tagExpiresAt,
       });
     });
   }
@@ -543,6 +650,8 @@ class _ArtworkListScreenState extends State<ArtworkListScreen> {
             diamondCost: result,
             category: o?.category,
             sortOrder: o?.sortOrder,
+            tag: o?.tag,
+            tagExpiresAt: o?.tagExpiresAt,
           ),
         );
       }
@@ -2005,18 +2114,30 @@ class _ArtworkListScreenState extends State<ArtworkListScreen> {
                   ],
                   if (entry.tag != null && entry.tag!.isNotEmpty) ...[
                     const SizedBox(width: 4),
-                    Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 2),
-                      decoration: BoxDecoration(
-                        color: Colors.blue.withValues(alpha: 0.15),
-                        borderRadius: BorderRadius.circular(6),
-                      ),
-                      child: Text(
-                        entry.tag!.toUpperCase(),
-                        style: TextStyle(
-                          fontSize: 9,
-                          fontWeight: FontWeight.bold,
-                          color: Colors.blue.shade700,
+                    Tooltip(
+                      message: entry.activeTag == null
+                          ? 'Tag expired'
+                          : (entry.tagExpiresAt != null
+                              ? 'Expires ${DateTime.fromMillisecondsSinceEpoch(entry.tagExpiresAt!).toLocal().toString().split(' ').first}'
+                              : 'Never expires'),
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 2),
+                        decoration: BoxDecoration(
+                          color: (entry.activeTag == null ? Colors.grey : Colors.blue)
+                              .withValues(alpha: 0.15),
+                          borderRadius: BorderRadius.circular(6),
+                        ),
+                        child: Text(
+                          entry.activeTag == null
+                              ? '${entry.tag!.toUpperCase()} (exp)'
+                              : entry.tag!.toUpperCase(),
+                          style: TextStyle(
+                            fontSize: 9,
+                            fontWeight: FontWeight.bold,
+                            color: entry.activeTag == null
+                                ? Colors.grey.shade600
+                                : Colors.blue.shade700,
+                          ),
                         ),
                       ),
                     ),

@@ -509,8 +509,11 @@ class _ArtworkEditorScreenState extends State<ArtworkEditorScreen> {
             artId: entry.art.id,
             hidden: true,
             isPremium: o?.isPremium,
+            diamondCost: o?.diamondCost,
             category: o?.category,
             sortOrder: o?.sortOrder,
+            tag: o?.tag,
+            tagExpiresAt: o?.tagExpiresAt,
           ),
         );
       } else {

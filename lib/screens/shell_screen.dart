@@ -12,6 +12,8 @@ import 'app_config_screen.dart';
 import 'artwork_creator_screen.dart';
 import 'artwork_list_screen.dart';
 import 'category_manager_screen.dart';
+import 'chroma_artworks_screen.dart';
+import 'chroma_vector_upload_screen.dart';
 import 'daily_schedule_screen.dart';
 import 'dashboard_screen.dart';
 import 'economy_screen.dart';
@@ -82,13 +84,26 @@ class _ShellScreenState extends State<ShellScreen> {
     ),
   ];
 
-  String _sectionTitle(int index) {
+  bool _isChroma(String flavorId) => flavorId == 'chroma_number';
+
+  String _sectionTitle(int index, String flavorId) {
+    if (_isChroma(flavorId) && index == 2) return 'Upload Vector JSON';
     for (final group in _navGroups) {
       for (final item in group.items) {
         if (item.index == index) return item.label;
       }
     }
     return 'Admin';
+  }
+
+  ({IconData icon, String label}) _navDisplayFor(
+    ({int index, IconData icon, String label, String badge}) item,
+    String flavorId,
+  ) {
+    if (_isChroma(flavorId) && item.index == 2) {
+      return (icon: Icons.upload_file_rounded, label: 'Upload Vector JSON');
+    }
+    return (icon: item.icon, label: item.label);
   }
 
   @override
@@ -104,8 +119,14 @@ class _ShellScreenState extends State<ShellScreen> {
       key: ValueKey('${flavor.id}-$_index'),
       child: switch (_index) {
         0 => DashboardScreen(onNavigate: (i) => setState(() => _index = i)),
-        1 => const ArtworkListScreen(),
-        2 => const ArtworkCreatorScreen(),
+        1 => _isChroma(flavor.id)
+            ? ChromaArtworksScreen(
+                onOpenUpload: () => setState(() => _index = 2),
+              )
+            : const ArtworkListScreen(),
+        2 => _isChroma(flavor.id)
+            ? const ChromaVectorUploadScreen()
+            : const ArtworkCreatorScreen(),
         3 => const DailyScheduleScreen(),
         4 => const AdsConfigScreen(),
         5 => const EconomyScreen(),
@@ -127,7 +148,7 @@ class _ShellScreenState extends State<ShellScreen> {
         titleSpacing: isMobile ? 8 : 16,
         title: isMobile
             ? Text(
-                _sectionTitle(_index),
+                _sectionTitle(_index, flavor.id),
                 overflow: TextOverflow.ellipsis,
                 maxLines: 1,
                 style: theme.textTheme.titleMedium?.copyWith(
@@ -154,7 +175,7 @@ class _ShellScreenState extends State<ShellScreen> {
                   ),
                   const SizedBox(width: 8),
                   Text(
-                    _sectionTitle(_index),
+                    _sectionTitle(_index, flavor.id),
                     style: theme.textTheme.titleSmall?.copyWith(
                       color: theme.colorScheme.primary,
                       fontWeight: FontWeight.w600,
@@ -412,14 +433,19 @@ class _ShellScreenState extends State<ShellScreen> {
                       child: Divider(height: 1, indent: 8, endIndent: 8),
                     ),
                   for (final item in group.items) ...[
-                    _buildNavItem(
-                      context: context,
-                      icon: item.icon,
-                      label: item.label,
-                      isSelected: _index == item.index,
-                      collapsed: collapsed,
-                      brandColor: flavor.brandColor,
-                      onTap: () => setState(() => _index = item.index),
+                    Builder(
+                      builder: (context) {
+                        final display = _navDisplayFor(item, flavor.id);
+                        return _buildNavItem(
+                          context: context,
+                          icon: display.icon,
+                          label: display.label,
+                          isSelected: _index == item.index,
+                          collapsed: collapsed,
+                          brandColor: flavor.brandColor,
+                          onTap: () => setState(() => _index = item.index),
+                        );
+                      },
                     ),
                     const SizedBox(height: 2),
                   ],
@@ -624,29 +650,34 @@ class _ShellScreenState extends State<ShellScreen> {
                 ),
               ),
             for (final item in group.items)
-              ListTile(
-                dense: true,
-                leading: Icon(
-                  item.icon,
-                  color: _index == item.index ? flavor.brandColor : null,
-                ),
-                title: Text(
-                  item.label,
-                  style: TextStyle(
-                    fontWeight: _index == item.index
-                        ? FontWeight.bold
-                        : FontWeight.normal,
-                    color: _index == item.index ? flavor.brandColor : null,
-                  ),
-                ),
-                selected: _index == item.index,
-                selectedTileColor: flavor.brandColor.withValues(alpha: 0.1),
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(8),
-                ),
-                onTap: () {
-                  setState(() => _index = item.index);
-                  Navigator.pop(context);
+              Builder(
+                builder: (context) {
+                  final display = _navDisplayFor(item, flavor.id);
+                  return ListTile(
+                    dense: true,
+                    leading: Icon(
+                      display.icon,
+                      color: _index == item.index ? flavor.brandColor : null,
+                    ),
+                    title: Text(
+                      display.label,
+                      style: TextStyle(
+                        fontWeight: _index == item.index
+                            ? FontWeight.bold
+                            : FontWeight.normal,
+                        color: _index == item.index ? flavor.brandColor : null,
+                      ),
+                    ),
+                    selected: _index == item.index,
+                    selectedTileColor: flavor.brandColor.withValues(alpha: 0.1),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(8),
+                    ),
+                    onTap: () {
+                      setState(() => _index = item.index);
+                      Navigator.pop(context);
+                    },
+                  );
                 },
               ),
           ],

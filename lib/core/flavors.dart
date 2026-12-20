@@ -131,6 +131,13 @@ const List<Flavor> kFlavors = [
     admobAppId: 'ca-app-pub-7469053965996793~6638258557',
     brandColor: Color(0xFF0288D1),
   ),
+  Flavor(
+    id: 'chroma_number',
+    displayName: 'Chroma Number',
+    androidAppId: 'com.tenhead.colorapp',
+    admobAppId: 'ca-app-pub-3940256099942544~3347511713',
+    brandColor: Color(0xFF6366F1),
+  ),
 ];
 
 Flavor flavorById(String id) => kFlavors.firstWhere(

@@ -16,7 +16,18 @@ class PixelArt {
   final int difficulty;
   final bool isPremium;
   final String? tag;
+  final int? tagExpiresAt;
   final int? diamondCost;
+
+  /// Effective tag, or null if unset or expired.
+  String? get activeTag {
+    if (tag == null || tag!.isEmpty) return null;
+    if (tagExpiresAt != null &&
+        DateTime.now().millisecondsSinceEpoch >= tagExpiresAt!) {
+      return null;
+    }
+    return tag;
+  }
 
   /// Effective unlock cost in diamonds (per-artwork admin value, defaulting to 100).
   int get unlockDiamondCost => (diamondCost != null && diamondCost! > 0)
@@ -45,6 +56,7 @@ class PixelArt {
     this.difficulty = 1,
     this.isPremium = false,
     this.tag,
+    this.tagExpiresAt,
     this.diamondCost,
     this.availableFrom,
     this.availableUntil,
@@ -90,12 +102,19 @@ class PixelArt {
     int? difficulty,
     bool? isPremium,
     String? tag,
+    int? tagExpiresAt,
+    bool clearTag = false,
+    bool clearTagExpiresAt = false,
     int? diamondCost,
     DateTime? availableFrom,
     DateTime? availableUntil,
     int? partsX,
     int? partsY,
   }) {
+    final nextTag = clearTag ? null : (tag ?? this.tag);
+    final nextTagExpiresAt = clearTag || clearTagExpiresAt
+        ? null
+        : (tagExpiresAt ?? this.tagExpiresAt);
     return PixelArt(
       id: id,
       name: name ?? this.name,
@@ -107,7 +126,8 @@ class PixelArt {
       category: category ?? this.category,
       difficulty: difficulty ?? this.difficulty,
       isPremium: isPremium ?? this.isPremium,
-      tag: tag ?? this.tag,
+      tag: nextTag,
+      tagExpiresAt: nextTagExpiresAt,
       diamondCost: diamondCost ?? this.diamondCost,
       availableFrom: availableFrom ?? this.availableFrom,
       availableUntil: availableUntil ?? this.availableUntil,
@@ -135,6 +155,7 @@ class PixelArt {
       difficulty: difficulty,
       isPremium: isPremium,
       tag: tag,
+      tagExpiresAt: tagExpiresAt,
       diamondCost: diamondCost,
       availableFrom: availableFrom,
       availableUntil: availableUntil,
@@ -155,6 +176,8 @@ class PixelArt {
       'difficulty': difficulty,
       'isPremium': isPremium,
       if (tag != null && tag!.isNotEmpty) 'tag': tag,
+      if (tag != null && tag!.isNotEmpty && tagExpiresAt != null)
+        'tagExpiresAt': tagExpiresAt,
       if (diamondCost != null && diamondCost! > 0) 'diamondCost': diamondCost,
       if (availableFrom != null)
         'availableFrom': availableFrom!.toIso8601String(),
@@ -190,6 +213,7 @@ class PixelArt {
       difficulty: (json['difficulty'] as num?)?.toInt() ?? 1,
       isPremium: json['isPremium'] as bool? ?? false,
       tag: json['tag'] as String?,
+      tagExpiresAt: (json['tagExpiresAt'] as num?)?.toInt(),
       diamondCost: (json['diamondCost'] as num?)?.toInt(),
       availableFrom: DateTime.tryParse(json['availableFrom'] as String? ?? ''),
       availableUntil: DateTime.tryParse(json['availableUntil'] as String? ?? ''),

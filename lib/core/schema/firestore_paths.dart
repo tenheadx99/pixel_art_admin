@@ -68,5 +68,15 @@ class FlavorDocFields {
   /// Monotonic int bumped by every catalog mutation; the app refetches the
   /// catalog only when this exceeds its cached version.
   static const String catalogVersion = 'catalogVersion';
+
+  /// Bumped only when `overrides` change (tags, sortOrder, premium, hidden),
+  /// allowing clients to skip re-downloading heavy `artworks` grids.
+  static const String overridesVersion = 'overridesVersion';
+
+  /// Bumped only when `artworks` change, allowing clients to skip
+  /// re-downloading `overrides` when only remote art changes.
+  static const String artworksVersion = 'artworksVersion';
+
   static const String updatedAt = 'updatedAt';
+  static const String updatedBy = 'updatedBy';
 }

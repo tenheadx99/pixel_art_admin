@@ -168,6 +168,9 @@ class _HomeLayoutPreviewScreenState extends State<HomeLayoutPreviewScreen>
           isPremium: e.override!.isPremium,
           diamondCost: e.override!.diamondCost,
           tag: e.override!.tag,
+          tagExpiresAt: e.override!.tagExpiresAt,
+          clearTagExpiresAt:
+              e.override!.tag != null && e.override!.tagExpiresAt == null,
         );
       }
       return e.art;
@@ -178,7 +181,7 @@ class _HomeLayoutPreviewScreenState extends State<HomeLayoutPreviewScreen>
         final list = List<CatalogEntry>.from(activeEntries);
         list.sort((a, b) {
           int score(CatalogEntry e) {
-            final t = e.tag?.toUpperCase() ?? '';
+            final t = e.activeTag?.toUpperCase() ?? '';
             if (t == 'POPULAR' || t == 'HOT' || t == 'TRENDING') return 3;
             if (t == 'NEW' || !e.isBundled || e.art.id.startsWith('rmt_')) return 2;
             if (e.isPremium) return 1;
@@ -194,7 +197,7 @@ class _HomeLayoutPreviewScreenState extends State<HomeLayoutPreviewScreen>
 
       case 'seasonal':
         final seasonal = activeEntries.where((e) {
-          final t = (e.tag ?? e.art.tag)?.toLowerCase() ?? '';
+          final t = e.activeTag?.toLowerCase() ?? '';
           final n = e.art.name.toLowerCase();
           return t.contains('season') ||
               t.contains('fest') ||
@@ -211,7 +214,7 @@ class _HomeLayoutPreviewScreenState extends State<HomeLayoutPreviewScreen>
         final list = <PixelArt>[];
         final seen = <String>{};
         for (final e in activeEntries) {
-          if (!e.isBundled || e.art.id.startsWith('rmt_') || (e.tag?.toUpperCase() == 'NEW')) {
+          if (!e.isBundled || e.art.id.startsWith('rmt_') || (e.activeTag?.toUpperCase() == 'NEW')) {
             if (seen.add(e.art.id)) list.add(effectiveArt(e));
           }
         }

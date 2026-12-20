@@ -200,6 +200,14 @@ class AdsConfig {
       interstitialMinSessionS: 120,
       appOpenCooldownS: 14400,
     ),
+    'chroma_number': AdsConfig(
+      showAds: true,
+      interstitialAdUnitId: 'ca-app-pub-3940256099942544/1033173712',
+      rewardedAdUnitId: 'ca-app-pub-3940256099942544/5224354917',
+      interstitialCooldownS: 240,
+      interstitialMinSessionS: 120,
+      appOpenCooldownS: 14400,
+    ),
   };
 
   static AdsConfig defaultsForFlavor(String flavorId) =>

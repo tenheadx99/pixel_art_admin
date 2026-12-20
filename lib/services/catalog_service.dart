@@ -1,6 +1,7 @@
 import 'dart:math' as math;
 import 'dart:ui' show Color;
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:firebase_auth/firebase_auth.dart';
 
 import '../core/models/daily_activity_stat.dart';
 import '../core/models/pixel_art.dart';
@@ -36,6 +37,21 @@ class CatalogEntry {
   String? get tag =>
       isBundled ? (override?.tag ?? art.tag) : art.tag;
 
+  int? get tagExpiresAt => isBundled
+      ? (override?.tag != null ? override?.tagExpiresAt : art.tagExpiresAt)
+      : art.tagExpiresAt;
+
+  /// Effective tag, or null if unset or expired.
+  String? get activeTag {
+    final t = tag;
+    if (t == null || t.isEmpty) return null;
+    final exp = tagExpiresAt;
+    if (exp != null && DateTime.now().millisecondsSinceEpoch >= exp) {
+      return null;
+    }
+    return t;
+  }
+
   int get sortOrder =>
       isBundled ? (override?.sortOrder ?? manifestIndex) : (remote?.sortOrder ?? manifestIndex);
 }
@@ -56,8 +72,10 @@ class CatalogService {
   /// once — and only after every chunk has landed.
   Future<void> _commitChunked(
     String flavorId,
-    List<void Function(WriteBatch)> ops,
-  ) async {
+    List<void Function(WriteBatch)> ops, {
+    bool overrides = true,
+    bool artworks = true,
+  }) async {
     for (var i = 0; i < ops.length; i += _maxDocsPerBatch) {
       final batch = _db.batch();
       final end = (i + _maxDocsPerBatch < ops.length)
@@ -66,8 +84,62 @@ class CatalogService {
       for (var j = i; j < end; j++) {
         ops[j](batch);
       }
-      if (end == ops.length) _bumpVersion(batch, flavorId);
+      if (end == ops.length) {
+        _bumpVersion(batch, flavorId, overrides: overrides, artworks: artworks);
+      }
       await batch.commit();
+    }
+  }
+
+  Map<String, dynamic> _auditFields() {
+    String? actor;
+    try {
+      final user = FirebaseAuth.instance.currentUser;
+      actor = (user?.email?.isNotEmpty == true) ? user!.email : user?.uid;
+    } catch (_) {
+      // FirebaseAuth may be uninitialized in tests.
+    }
+    return {
+      FlavorDocFields.updatedAt: FieldValue.serverTimestamp(),
+      if (actor != null && actor.isNotEmpty) FlavorDocFields.updatedBy: actor,
+    };
+  }
+
+  /// Validates a [RemoteArtwork] before publishing to prevent malformed docs
+  /// from reaching live clients. Throws [ArgumentError] on invalid data.
+  static void validateRemoteArtwork(RemoteArtwork artwork) {
+    final art = artwork.art;
+    if (!RemoteArtwork.hasRemoteId(art.id)) {
+      throw ArgumentError(
+        'Remote artwork id must start with '
+        '"${FirestorePaths.remoteArtIdPrefix}": ${art.id}',
+      );
+    }
+    if (art.name.trim().isEmpty) {
+      throw ArgumentError('Artwork "${art.id}" must have a non-empty name.');
+    }
+    if (art.gridWidth <= 0 || art.gridHeight <= 0) {
+      throw ArgumentError(
+        'Artwork "${art.id}" has invalid dims ${art.gridWidth}x${art.gridHeight}.',
+      );
+    }
+    if (art.grid.length != art.gridHeight ||
+        art.grid.any((row) => row.length != art.gridWidth)) {
+      throw ArgumentError(
+        'Artwork "${art.id}" grid dimensions do not match ${art.gridWidth}x${art.gridHeight}.',
+      );
+    }
+    if (art.colorMap.isEmpty) {
+      throw ArgumentError('Artwork "${art.id}" must have at least one color.');
+    }
+    if (art.partsX < 1 ||
+        art.partsY < 1 ||
+        art.gridWidth % art.partsX != 0 ||
+        art.gridHeight % art.partsY != 0) {
+      throw ArgumentError(
+        'Artwork "${art.id}" split ${art.partsX}x${art.partsY} does not divide '
+        '${art.gridWidth}x${art.gridHeight} evenly.',
+      );
     }
   }
 
@@ -148,23 +220,18 @@ class CatalogService {
   /// Publish a new remote artwork. The id must carry the `rmt_` prefix —
   /// enforced here so it can't be bypassed from any screen.
   Future<void> publishArtwork(String flavorId, RemoteArtwork artwork) {
+    validateRemoteArtwork(artwork);
     final id = artwork.art.id;
-    if (!RemoteArtwork.hasRemoteId(id)) {
-      throw ArgumentError(
-        'Remote artwork id must start with '
-        '"${FirestorePaths.remoteArtIdPrefix}": $id',
-      );
-    }
     final batch = _db.batch();
     batch.set(
       _db.collection(FirestorePaths.artworksCol(flavorId)).doc(id),
       {
         ...artwork.toMap(),
         'createdAt': FieldValue.serverTimestamp(),
-        'updatedAt': FieldValue.serverTimestamp(),
+        ..._auditFields(),
       },
     );
-    _bumpVersion(batch, flavorId);
+    _bumpVersion(batch, flavorId, overrides: false, artworks: true);
     return batch.commit();
   }
 
@@ -174,28 +241,27 @@ class CatalogService {
   /// admin uploads are at most a few dozen files.
   Future<void> publishArtworks(String flavorId, List<RemoteArtwork> artworks) {
     if (artworks.isEmpty) return Future.value();
-    // Validate all ids up front so a bad one can't fail mid-publish.
     for (final artwork in artworks) {
-      if (!RemoteArtwork.hasRemoteId(artwork.art.id)) {
-        throw ArgumentError(
-          'Remote artwork id must start with '
-          '"${FirestorePaths.remoteArtIdPrefix}": ${artwork.art.id}',
-        );
-      }
+      validateRemoteArtwork(artwork);
     }
-    return _commitChunked(flavorId, [
-      for (final artwork in artworks)
-        (batch) => batch.set(
-              _db
-                  .collection(FirestorePaths.artworksCol(flavorId))
-                  .doc(artwork.art.id),
-              {
-                ...artwork.toMap(),
-                'createdAt': FieldValue.serverTimestamp(),
-                'updatedAt': FieldValue.serverTimestamp(),
-              },
-            ),
-    ]);
+    return _commitChunked(
+      flavorId,
+      [
+        for (final artwork in artworks)
+          (batch) => batch.set(
+                _db
+                    .collection(FirestorePaths.artworksCol(flavorId))
+                    .doc(artwork.art.id),
+                {
+                  ...artwork.toMap(),
+                  'createdAt': FieldValue.serverTimestamp(),
+                  ..._auditFields(),
+                },
+              ),
+      ],
+      overrides: false,
+      artworks: true,
+    );
   }
 
   /// Apply a mixed set of catalog edits — override writes/clears for bundled
@@ -215,43 +281,50 @@ class CatalogService {
         deleteRemoteIds.isEmpty) {
       return Future.value();
     }
-    return _commitChunked(flavorId, [
-      for (final override in overrides)
-        (batch) {
-          final ref = _db
-              .collection(FirestorePaths.overridesCol(flavorId))
-              .doc(override.artId);
-          if (override.isEmpty) {
-            batch.delete(ref);
-          } else {
-            batch.set(ref, {
-              ...override.toMap(),
-              'updatedAt': FieldValue.serverTimestamp(),
-            });
-          }
-        },
-      for (final entry in remoteFields.entries)
-        (batch) => batch.update(
-              _db
-                  .collection(FirestorePaths.artworksCol(flavorId))
-                  .doc(entry.key),
-              {...entry.value, 'updatedAt': FieldValue.serverTimestamp()},
-            ),
-      for (final id in deleteBundledIds)
-        (batch) {
-          batch.delete(
-            _db.collection(FirestorePaths.bundledIndexCol(flavorId)).doc(id),
-          );
-          batch.set(
-            _db.collection(FirestorePaths.overridesCol(flavorId)).doc(id),
-            {'hidden': true, 'updatedAt': FieldValue.serverTimestamp()},
-            SetOptions(merge: true),
-          );
-        },
-      for (final id in deleteRemoteIds)
-        (batch) => batch.delete(
-            _db.collection(FirestorePaths.artworksCol(flavorId)).doc(id)),
-    ]);
+    final hasOverrides = overrides.isNotEmpty || deleteBundledIds.isNotEmpty;
+    final hasArtworks = remoteFields.isNotEmpty || deleteRemoteIds.isNotEmpty;
+    return _commitChunked(
+      flavorId,
+      [
+        for (final override in overrides)
+          (batch) {
+            final ref = _db
+                .collection(FirestorePaths.overridesCol(flavorId))
+                .doc(override.artId);
+            if (override.isEmpty) {
+              batch.delete(ref);
+            } else {
+              batch.set(ref, {
+                ...override.toMap(),
+                ..._auditFields(),
+              });
+            }
+          },
+        for (final entry in remoteFields.entries)
+          (batch) => batch.update(
+                _db
+                    .collection(FirestorePaths.artworksCol(flavorId))
+                    .doc(entry.key),
+                {...entry.value, ..._auditFields()},
+              ),
+        for (final id in deleteBundledIds)
+          (batch) {
+            batch.delete(
+              _db.collection(FirestorePaths.bundledIndexCol(flavorId)).doc(id),
+            );
+            batch.set(
+              _db.collection(FirestorePaths.overridesCol(flavorId)).doc(id),
+              {'hidden': true, ..._auditFields()},
+              SetOptions(merge: true),
+            );
+          },
+        for (final id in deleteRemoteIds)
+          (batch) => batch.delete(
+              _db.collection(FirestorePaths.artworksCol(flavorId)).doc(id)),
+      ],
+      overrides: hasOverrides,
+      artworks: hasArtworks,
+    );
   }
 
   /// Update metadata of an existing remote artwork.
@@ -263,9 +336,9 @@ class CatalogService {
     final batch = _db.batch();
     batch.update(
       _db.collection(FirestorePaths.artworksCol(flavorId)).doc(artId),
-      {...fields, 'updatedAt': FieldValue.serverTimestamp()},
+      {...fields, ..._auditFields()},
     );
-    _bumpVersion(batch, flavorId);
+    _bumpVersion(batch, flavorId, overrides: false, artworks: true);
     return batch.commit();
   }
 
@@ -283,16 +356,17 @@ class CatalogService {
         _db.collection(FirestorePaths.overridesCol(flavorId)).doc(entry.art.id),
         {
           'hidden': true,
-          'updatedAt': FieldValue.serverTimestamp(),
+          ..._auditFields(),
         },
         SetOptions(merge: true),
       );
+      _bumpVersion(batch, flavorId, overrides: true, artworks: false);
     } else {
       batch.delete(
         _db.collection(FirestorePaths.artworksCol(flavorId)).doc(entry.art.id),
       );
+      _bumpVersion(batch, flavorId, overrides: false, artworks: true);
     }
-    _bumpVersion(batch, flavorId);
     return batch.commit();
   }
 
@@ -301,7 +375,7 @@ class CatalogService {
     batch.delete(
       _db.collection(FirestorePaths.artworksCol(flavorId)).doc(artId),
     );
-    _bumpVersion(batch, flavorId);
+    _bumpVersion(batch, flavorId, overrides: false, artworks: true);
     return batch.commit();
   }
 
@@ -316,10 +390,10 @@ class CatalogService {
     } else {
       batch.set(ref, {
         ...override.toMap(),
-        'updatedAt': FieldValue.serverTimestamp(),
+        ..._auditFields(),
       });
     }
-    _bumpVersion(batch, flavorId);
+    _bumpVersion(batch, flavorId, overrides: true, artworks: false);
     return batch.commit();
   }
 
@@ -327,35 +401,57 @@ class CatalogService {
   /// index (override docs for bundled art, field update for remote art), in
   /// one batch with a single version bump.
   Future<void> saveOrder(String flavorId, List<CatalogEntry> ordered) {
-    return _commitChunked(flavorId, [
-      for (var i = 0; i < ordered.length; i++)
-        ordered[i].isBundled
-            ? (batch) => batch.set(
-                  _db
-                      .collection(FirestorePaths.overridesCol(flavorId))
-                      .doc(ordered[i].art.id),
-                  {'sortOrder': i, 'updatedAt': FieldValue.serverTimestamp()},
-                  SetOptions(merge: true),
-                )
-            : (batch) => batch.update(
-                  _db
-                      .collection(FirestorePaths.artworksCol(flavorId))
-                      .doc(ordered[i].art.id),
-                  {'sortOrder': i, 'updatedAt': FieldValue.serverTimestamp()},
-                ),
-    ]);
+    final hasOverrides = ordered.any((e) => e.isBundled);
+    final hasArtworks = ordered.any((e) => !e.isBundled);
+    return _commitChunked(
+      flavorId,
+      [
+        for (var i = 0; i < ordered.length; i++)
+          ordered[i].isBundled
+              ? (batch) => batch.set(
+                    _db
+                        .collection(FirestorePaths.overridesCol(flavorId))
+                        .doc(ordered[i].art.id),
+                    {'sortOrder': i, ..._auditFields()},
+                    SetOptions(merge: true),
+                  )
+              : (batch) => batch.update(
+                    _db
+                        .collection(FirestorePaths.artworksCol(flavorId))
+                        .doc(ordered[i].art.id),
+                    {'sortOrder': i, ..._auditFields()},
+                  ),
+      ],
+      overrides: hasOverrides,
+      artworks: hasArtworks,
+    );
   }
 
   /// Per-art completion counters reported anonymously by the apps
-  /// (`stats/{artId}.completions`).
+  /// (`stats/{artId}.completions` and sharded `stats/{artId}/shards/shard_*`).
   Future<Map<String, int>> loadStats(String flavorId) async {
     final snap = await _db
         .collection('${FirestorePaths.flavorDoc(flavorId)}/stats')
         .get();
-    return {
+    final totals = <String, int>{
       for (final d in snap.docs)
         d.id: (d.data()['completions'] as num?)?.toInt() ?? 0,
     };
+    final prefix = '${FirestorePaths.flavorDoc(flavorId)}/stats/';
+    try {
+      final shardSnap = await _db.collectionGroup('shards').get();
+      for (final s in shardSnap.docs) {
+        final path = s.reference.path;
+        if (!path.startsWith(prefix)) continue;
+        final artId = s.reference.parent.parent?.id;
+        if (artId == null) continue;
+        final count = (s.data()['completions'] as num?)?.toInt() ?? 0;
+        totals[artId] = (totals[artId] ?? 0) + count;
+      }
+    } catch (_) {
+      // Fall back to top-level totals if collectionGroup query is unavailable.
+    }
+    return totals;
   }
 
   // --- Daily Activity Telemetry (`daily_stats/{yyyy-MM-dd}`) ---
@@ -364,7 +460,7 @@ class CatalogService {
       _db.collection(FirestorePaths.dailyStatsCol(flavorId));
 
   /// Loads daily telemetry for the specified past [days] (default 14).
-  /// Returns a continuous chronological list up to today.
+  /// Sums legacy top-level docs and sharded `shards/*` subcollection docs.
   Future<List<DailyActivityStat>> loadDailyStats(
     String flavorId, {
     int days = 14,
@@ -378,6 +474,29 @@ class CatalogService {
       for (final doc in snap.docs) {
         loadedMap[doc.id] = DailyActivityStat.fromMap(doc.id, doc.data());
       }
+      final prefix = '${FirestorePaths.dailyStatsCol(flavorId)}/';
+      try {
+        final shardSnap = await _db.collectionGroup('shards').get();
+        for (final s in shardSnap.docs) {
+          if (!s.reference.path.startsWith(prefix)) continue;
+          final key = s.reference.parent.parent?.id;
+          if (key == null) continue;
+          final data = s.data();
+          final c = (data['completions'] as num?)?.toInt() ?? 0;
+          final dc = (data['dailyPixelCompletions'] as num?)?.toInt() ?? 0;
+          final existing = loadedMap[key];
+          if (existing != null) {
+            loadedMap[key] = DailyActivityStat(
+              dateKey: key,
+              date: existing.date,
+              completions: existing.completions + c,
+              dailyPixelCompletions: existing.dailyPixelCompletions + dc,
+            );
+          } else {
+            loadedMap[key] = DailyActivityStat.fromMap(key, data);
+          }
+        }
+      } catch (_) {}
     } catch (_) {
       // Return empty/fallback below
     }
@@ -551,13 +670,20 @@ class CatalogService {
       '${d.year}-${d.month.toString().padLeft(2, '0')}-'
       '${d.day.toString().padLeft(2, '0')}';
 
-  void _bumpVersion(WriteBatch batch, String flavorId) {
+  void _bumpVersion(
+    WriteBatch batch,
+    String flavorId, {
+    bool overrides = true,
+    bool artworks = true,
+  }) {
     _cache.remove(flavorId);
     batch.set(
       _db.doc(FirestorePaths.flavorDoc(flavorId)),
       {
         FlavorDocFields.catalogVersion: FieldValue.increment(1),
-        FlavorDocFields.updatedAt: FieldValue.serverTimestamp(),
+        if (overrides) FlavorDocFields.overridesVersion: FieldValue.increment(1),
+        if (artworks) FlavorDocFields.artworksVersion: FieldValue.increment(1),
+        ..._auditFields(),
       },
       SetOptions(merge: true),
     );
@@ -635,6 +761,7 @@ class CatalogService {
           difficulty: entry.art.difficulty,
           isPremium: entry.isPremium,
           tag: entry.tag,
+          tagExpiresAt: entry.tagExpiresAt,
           diamondCost: entry.art.diamondCost,
           availableFrom: entry.art.availableFrom,
           availableUntil: entry.art.availableUntil,
