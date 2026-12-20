@@ -23,6 +23,16 @@ service cloud.firestore {
               && request.resource.data.completions is int
               && request.resource.data.completions
                   > (resource == null ? 0 : resource.data.completions));
+
+        // Sharded completion counters to avoid single-document write contention.
+        match /shards/{shardId} {
+          allow read: if true;
+          allow write: if isAdmin()
+            || (request.resource.data.keys().hasOnly(['completions'])
+                && request.resource.data.completions is int
+                && request.resource.data.completions
+                    > (resource == null ? 0 : resource.data.completions));
+        }
       }
 
       // Anonymous daily completion telemetry reported by the apps or managed by admin.
@@ -30,12 +40,25 @@ service cloud.firestore {
         allow read: if true;
         allow write: if isAdmin()
           || (request.resource.data.completions is int);
+
+        // Sharded daily completion counters to avoid single-document write contention.
+        match /shards/{shardId} {
+          allow read: if true;
+          allow write: if isAdmin()
+            || (request.resource.data.completions is int);
+        }
       }
 
       match /{sub}/{doc} {
         allow read: if true;
         allow write: if isAdmin();
       }
+    }
+
+    // Required for admin app collectionGroup('shards') queries summing
+    // sharded completion and daily stats counters.
+    match /{path=**}/shards/{shardId} {
+      allow read: if isAdmin();
     }
 
     // Admin allowlist: a signed-in user may check their own entry; writes
